@@ -1,0 +1,6 @@
+{
+  "summary":  "Implementation plan for full-screen board-only gameplay (without the walnut table or 3D card tray), ordered 001–030 physical card deck mapping, anti-order-abuse shuffled digital hand side panel, and scan-and-put-away phygital card deployment with webcam, external hand-tracking bridge, and manual code tester support.",
+  "updatedAt":  "2026-12-08T23:06:19.468349943Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

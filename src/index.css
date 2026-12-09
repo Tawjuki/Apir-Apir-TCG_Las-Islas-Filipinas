@@ -1,0 +1,276 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cinzel", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #fdf6e4;
+    color: #382115;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pastel crayon paper & sketchbook theme utilities */
+.crayon-backdrop {
+  background-color: #fdf6e4;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23b57a49' stroke-opacity='0.06' stroke-width='1'%3E%3Cpath d='M0 24 L120 24 M0 64 L120 64 M0 104 L120 104'/%3E%3Cpath d='M-10 12 L24 -10 M-10 72 L72 -10 M20 130 L130 20 M70 130 L130 70' stroke-dasharray='3 5'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(circle at 12% 14%, rgba(168, 220, 240, 0.45) 0%, transparent 45%),
+    radial-gradient(circle at 86% 18%, rgba(247, 178, 194, 0.34) 0%, transparent 42%),
+    radial-gradient(circle at 75% 86%, rgba(216, 226, 128, 0.32) 0%, transparent 48%),
+    linear-gradient(160deg, #eff8fc 0%, #fdf6e2 48%, #fceef1 100%);
+}
+
+.crayon-paper {
+  background-color: #fff8e6;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Ccircle cx='12' cy='18' r='0.7' fill='%23996236' fill-opacity='0.09'/%3E%3Ccircle cx='54' cy='38' r='0.8' fill='%23996236' fill-opacity='0.08'/%3E%3Ccircle cx='34' cy='68' r='0.7' fill='%23996236' fill-opacity='0.08'/%3E%3Cpath d='M0 39.5 L80 39.5' stroke='%23c8986b' stroke-opacity='0.12' stroke-width='1'/%3E%3C/svg%3E");
+  border: 2px solid #ba7c4a;
+  box-shadow:
+    0 4px 0 rgba(132, 79, 43, 0.16),
+    0 12px 26px rgba(78, 48, 26, 0.1);
+}
+
+.crayon-card {
+  background-color: #fffdf5;
+  border: 2px solid #cfa073;
+  box-shadow: 0 3px 0 rgba(132, 79, 43, 0.12);
+}
+
+.crayon-hud {
+  background-color: rgba(255, 248, 230, 0.93);
+  border: 2px solid #ba7c4a;
+  box-shadow:
+    0 3px 0 rgba(132, 79, 43, 0.18),
+    0 10px 24px rgba(56, 33, 21, 0.12);
+  backdrop-filter: blur(8px);
+}
+
+.crayon-btn-primary {
+  background-color: #f6ba49;
+  border: 2px solid #96531e;
+  color: #321a0d;
+  box-shadow: 0 3px 0 #96531e;
+}
+
+.crayon-btn-primary:hover:not(:disabled) {
+  background-color: #ffc85f;
+}
+
+.crayon-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 2px 0 #96531e;
+}
+
+.crayon-btn-secondary {
+  background-color: #fff7e2;
+  border: 2px solid #ba7c4a;
+  color: #382115;
+  box-shadow: 0 2px 0 rgba(145, 92, 48, 0.28);
+}
+
+.crayon-btn-secondary:hover:not(:disabled) {
+  background-color: #ffefc8;
+  border-color: #9e5f2e;
+}
+
+.crayon-input {
+  background-color: #fffef9;
+  border: 2px solid #c69163;
+  color: #382115;
+}
+
+.crayon-input:focus {
+  outline: none;
+  border-color: #a55734;
+  box-shadow: 0 0 0 3px rgba(246, 186, 73, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@keyframes card-foil-sweep {
+  0% {
+    transform: translate3d(-135%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.9;
+  }
+  82% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(210%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.card-foil-sheen {
+  animation: card-foil-sweep 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-foil-sheen {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}
+
+.reduce-motion .card-foil-sheen {
+  animation: none !important;
+  opacity: 0 !important;
+}
+
+@keyframes coin-backdrop-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.coin-backdrop-dim {
+  animation: coin-backdrop-fade 280ms ease-out forwards;
+  will-change: opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coin-backdrop-dim {
+    animation: none !important;
+  }
+}
+
+.reduce-motion .coin-backdrop-dim {
+  animation: none !important;
+}
+
+@keyframes title-hover-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -7px, 0);
+  }
+}
+
+.menu-title-float {
+  animation: title-hover-float 4.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes title-light-streak {
+  0%,
+  68% {
+    transform: translate3d(-140%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+  72% {
+    opacity: 0.95;
+  }
+  88% {
+    opacity: 0.95;
+  }
+  94%,
+  100% {
+    transform: translate3d(170%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+.menu-title-streak {
+  animation: title-light-streak 4.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes menu-btn-shine {
+  0% {
+    transform: translate3d(-150%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.9;
+  }
+  82% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+.menu-btn-shine {
+  opacity: 0;
+  transform: translate3d(-150%, 0, 0) skewX(-24deg);
+  will-change: transform, opacity;
+}
+
+.group:hover .menu-btn-shine,
+.group:focus-visible .menu-btn-shine {
+  animation: menu-btn-shine 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-title-float,
+  .menu-title-streak,
+  .menu-btn-shine {
+    animation: none !important;
+  }
+}
+
+.reduce-motion .menu-title-float,
+.reduce-motion .menu-title-streak,
+.reduce-motion .menu-btn-shine {
+  animation: none !important;
+}
+
+@page {
+  size: 11in 8.5in;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    width: 11in;
+    height: 8.5in;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    overflow: hidden !important;
+  }
+}
+
+

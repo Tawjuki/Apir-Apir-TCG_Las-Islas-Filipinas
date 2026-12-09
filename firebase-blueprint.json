@@ -1,0 +1,256 @@
+{
+  "entities": {
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private authenticated player account, currency, and progression inventory.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown in profile.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional avatar URL from auth provider.",
+          "maxLength": 512
+        },
+        "pearls": {
+          "type": "integer",
+          "description": "Player Pearl currency balance."
+        },
+        "unopenedPacks": {
+          "type": "integer",
+          "description": "Unopened booster pack count."
+        },
+        "packsOpened": {
+          "type": "integer",
+          "description": "Total opened booster packs."
+        },
+        "ownedItemIds": {
+          "type": "array",
+          "description": "Bounded list of unique shop item IDs owned by the player."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "pearls",
+        "unopenedPacks",
+        "packsOpened",
+        "ownedItemIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII public player badge and multiplayer record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Player UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional avatar URL.",
+          "maxLength": 512
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Multiplayer wins count."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Multiplayer losses count."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "wins",
+        "losses",
+        "updatedAt"
+      ]
+    },
+    "PlayerDeckDoc": {
+      "title": "PlayerDeckDoc",
+      "description": "Persisted player deck loadout synced across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Deck slot label.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "islands": {
+          "type": "array",
+          "description": "Selected island IDs (up to 5)."
+        },
+        "cards": {
+          "type": "array",
+          "description": "Deck card IDs (up to 40)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when deck was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when deck was updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "islands",
+        "cards",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MultiplayerMatchRecord": {
+      "title": "MultiplayerMatchRecord",
+      "description": "Multiplayer 1v1 room metadata and outcome record.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "description": "Room / match identifier.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Host player UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guestUid": {
+          "type": "string",
+          "description": "Guest player UID (empty until joined).",
+          "maxLength": 128
+        },
+        "mode": {
+          "type": "string",
+          "description": "Play mode used in this match.",
+          "enum": ["digital", "phygital"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Current lifecycle status.",
+          "enum": ["waiting", "active", "finished"]
+        },
+        "winnerUid": {
+          "type": "string",
+          "description": "Winning player UID or empty string while unresolved.",
+          "maxLength": 128
+        },
+        "round": {
+          "type": "integer",
+          "description": "Current or final battle round."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Match creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Latest match update timestamp."
+        }
+      },
+      "required": [
+        "matchId",
+        "hostUid",
+        "guestUid",
+        "mode",
+        "status",
+        "winnerUid",
+        "round",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserPrivate"
+      },
+      "description": "Private player profile, wallet, and inventory isolated to the owner."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": {
+        "$ref": "#/entities/PublicProfile"
+      },
+      "description": "Public non-PII profile badge and win-loss statistics."
+    },
+    "/users/{userId}/decks/{deckId}": {
+      "schema": {
+        "$ref": "#/entities/PlayerDeckDoc"
+      },
+      "description": "Saved deck configurations belonging to the user."
+    },
+    "/matches/{matchId}": {
+      "schema": {
+        "$ref": "#/entities/MultiplayerMatchRecord"
+      },
+      "description": "1v1 multiplayer match metadata and terminal outcome record."
+    }
+  }
+}
