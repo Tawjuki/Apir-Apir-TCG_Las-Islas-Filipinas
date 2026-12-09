@@ -3,6 +3,7 @@ import type {
   WsClientMessage,
   WsServerMessage,
 } from './multiplayerTypes';
+import { auth } from '../firebase';
 
 export type MultiplayerConnectionStatus =
   | 'disconnected'
@@ -15,6 +16,8 @@ export interface MultiplayerClientListeners {
   onRoomState?: (room: MultiplayerRoomState) => void;
   onClashStart?: (msg: Extract<WsServerMessage, { type: 'match:clash_start' }>) => void;
   onMatchEnded?: (msg: Extract<WsServerMessage, { type: 'match:ended' }>) => void;
+  onBattleFrame?: (frame: Extract<WsServerMessage, { type: 'match:battle_frame' }>['frame']) => void;
+  onBattleSkill?: (msg: Extract<WsServerMessage, { type: 'match:mythic_skill' }>) => void;
   onError?: (message: string) => void;
 }
 
@@ -29,6 +32,7 @@ export class MultiplayerClient {
   private activeRoomId: string | null = null;
   private activeUid: string | null = null;
   private listeners: MultiplayerClientListeners = {};
+  private authenticatedSocket: WebSocket | null = null;
 
   setListeners(next: MultiplayerClientListeners): void {
     this.listeners = next;
@@ -58,30 +62,30 @@ export class MultiplayerClient {
     this.ws = socket;
 
     socket.onopen = () => {
-      this.reconnectAttempt = 0;
-      this.updateStatus('connected');
-      this.startHeartbeat();
-
-      // Resync active room state on reconnect
-      if (this.activeRoomId && this.activeUid) {
-        this.sendImmediate({
-          type: 'room:sync_request',
-          roomId: this.activeRoomId,
-          uid: this.activeUid,
-        });
-      }
-
-      const queued = [...this.pendingQueue];
-      this.pendingQueue = [];
-      for (const msg of queued) {
-        this.send(msg);
-      }
+      void auth.currentUser?.getIdToken().then((idToken) => {
+        if (socket !== this.ws || socket.readyState !== WebSocket.OPEN) return;
+        socket.send(JSON.stringify({ type: 'auth', idToken }));
+      }).catch(() => socket.close(4001, 'Authentication failed'));
+      if (!auth.currentUser) socket.close(4001, 'Sign in required');
     };
 
     socket.onmessage = (event) => {
       try {
         const msg = JSON.parse(String(event.data)) as WsServerMessage;
         switch (msg.type) {
+          case 'auth:ok': {
+            this.authenticatedSocket = socket;
+            this.reconnectAttempt = 0;
+            this.updateStatus('connected');
+            this.startHeartbeat();
+            if (this.activeRoomId && this.activeUid) {
+              this.sendImmediate({ type: 'room:sync_request', roomId: this.activeRoomId, uid: this.activeUid });
+            }
+            const queued = [...this.pendingQueue];
+            this.pendingQueue = [];
+            for (const queuedMessage of queued) this.send(queuedMessage);
+            break;
+          }
           case 'room:state':
             this.activeRoomId = msg.room.roomId;
             this.listeners.onRoomState?.(msg.room);
@@ -91,6 +95,12 @@ export class MultiplayerClient {
             break;
           case 'match:ended':
             this.listeners.onMatchEnded?.(msg);
+            break;
+          case 'match:battle_frame':
+            this.listeners.onBattleFrame?.(msg.frame);
+            break;
+          case 'match:mythic_skill':
+            this.listeners.onBattleSkill?.(msg);
             break;
           case 'error':
             this.listeners.onError?.(msg.message);
@@ -104,10 +114,15 @@ export class MultiplayerClient {
       }
     };
 
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       this.stopHeartbeat();
+      if (this.authenticatedSocket === socket) this.authenticatedSocket = null;
       this.ws = null;
       if (this.closedExplicitly) {
+        this.updateStatus('disconnected');
+        return;
+      }
+      if (event.code === 4001) {
         this.updateStatus('disconnected');
         return;
       }
@@ -120,7 +135,7 @@ export class MultiplayerClient {
   }
 
   send(message: WsClientMessage): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.authenticatedSocket === this.ws) {
       this.sendImmediate(message);
       return;
     }
@@ -146,7 +161,7 @@ export class MultiplayerClient {
   }
 
   private sendImmediate(message: WsClientMessage): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.authenticatedSocket === this.ws) {
       this.ws.send(JSON.stringify(message));
     }
   }

@@ -51,7 +51,7 @@ export function createEmptyBuildingPassiveRuntime(): BuildingSlotPassiveRuntime 
 
 export interface LaneBuildingSlot {
   id: string;
-  side: 'west';
+  side: 'west' | 'east';
   laneIndex: number;
   slotIndex: number;
   /** Mechanic flag marking this region as a dedicated building slot */
@@ -73,7 +73,7 @@ export interface LaneBuildingSlot {
 
 export interface BattleLane {
   laneIndex: number;
-  side: 'west';
+  side: 'west' | 'east';
   bounds: WorldBounds2D;
   centerZ: number;
   bridgeCenterZ: number;
@@ -90,7 +90,7 @@ export function isPointInBounds(x: number, z: number, bounds: WorldBounds2D): bo
 }
 
 function makeBuildingSlot(
-  side: 'west',
+  side: 'west' | 'east',
   laneIndex: number,
   slotIndex: number,
   slotCenterX: number,
@@ -128,6 +128,31 @@ function makeBuildingSlot(
     buildingId: null,
     buildingKind: null,
   };
+}
+
+export function createEastMultiplayerLanes(
+  zone: LaneDeploymentZone = PLAYER_DEPLOYMENT_ZONE
+): BattleLane[] {
+  const minX = Math.abs(zone.maxX);
+  const maxX = Math.abs(zone.minX);
+  const centerZ = (zone.minZ + zone.maxZ) * 0.5;
+  const bridgeCenterZ = BRIDGE_LANE_CENTERS_Z[0] ?? centerZ;
+  return [
+    {
+      laneIndex: 0,
+      side: 'east',
+      bounds: {
+        minX,
+        maxX,
+        minZ: zone.minZ,
+        maxZ: zone.maxZ,
+      },
+      centerZ,
+      bridgeCenterZ,
+      groundY: zone.groundY,
+      buildingSlots: [makeBuildingSlot('east', 0, 0, 72, 0, zone.groundY)],
+    },
+  ];
 }
 
 export function createBattleLanes(

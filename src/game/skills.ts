@@ -654,6 +654,7 @@ export interface SkillBattleContext<
   TUnit extends SkillBattleUnit = SkillBattleUnit,
   TState = {
     lanes: BattleLane[];
+    eastLanes?: BattleLane[];
     activeWestIsland: IslandSlotIndex;
     activeEastIsland: IslandSlotIndex;
     units: TUnit[];
@@ -682,12 +683,14 @@ export function isNoncombatantMaker(
 }
 
 export function hasStandingIslandBuilding(
-  state: { lanes?: readonly BattleLane[] } | undefined,
-  buildingKind: string
+  state: { lanes?: readonly BattleLane[]; eastLanes?: readonly BattleLane[] } | undefined,
+  buildingKind: string,
+  faction: UnitFaction = 'allies'
 ): boolean {
-  if (!state?.lanes) return false;
-  for (let i = 0; i < state.lanes.length; i++) {
-    const slots = state.lanes[i].buildingSlots;
+  const lanes = faction === 'allies' ? state?.lanes : state?.eastLanes;
+  if (!lanes) return false;
+  for (let i = 0; i < lanes.length; i++) {
+    const slots = lanes[i].buildingSlots;
     for (let j = 0; j < slots.length; j++) {
       const slot = slots[j];
       if (slot.status === 'occupied' && !slot.isDestroyed && slot.buildingKind === buildingKind) {
@@ -996,6 +999,7 @@ export function getBattleTerrainAt(
   // Homestead (Island 1) or wooded outer island clearings count as Forest terrain
   if (
     (onWest && state.activeWestIsland === 1) ||
+    (onEast && state.activeEastIsland === 1) ||
     Math.abs(z) >= 12
   ) {
     return 'forest';
@@ -1068,7 +1072,7 @@ export function getEffectiveVisionRange(
 export function getEffectiveAttackRange(
   effects: BattlefieldEffectsState,
   unit: SkillBattleUnit,
-  state?: { lanes?: readonly BattleLane[] }
+  state?: { lanes?: readonly BattleLane[]; eastLanes?: readonly BattleLane[] }
 ): number {
   let range = unit.attackRange;
   // Tool Equipment: Pana (+15% Attack Range) & Kalawit (+10% Attack Range) — Ranged units only (original base stat)
@@ -1082,10 +1086,9 @@ export function getEffectiveAttackRange(
   }
   // Mason Watchtower - Elevated Command: +20% Attack Range for allied ranged units on same island
   if (
-    unit.faction === 'allies' &&
     !isNoncombatantMaker(unit) &&
     getPlayableAttackPattern(unit.unitId).attackStyle === 'range' &&
-    hasStandingIslandBuilding(state, 'watchtower')
+    hasStandingIslandBuilding(state, 'watchtower', unit.faction)
   ) {
     range *= 1.2;
   }
@@ -1316,7 +1319,7 @@ export function computeModifiedStatusDuration(
     isHardCc: boolean;
     isSilence?: boolean;
     isCrowdControl?: boolean;
-    state?: { lanes?: readonly BattleLane[] };
+    state?: { lanes?: readonly BattleLane[]; eastLanes?: readonly BattleLane[] };
   }
 ): number {
   let mult = 1.0;
@@ -1329,7 +1332,7 @@ export function computeModifiedStatusDuration(
     mult *= 0.75;
   }
   // Punso Shrine Ancestral Sanctuary: -15% negative status effect duration for allies on same island
-  if (target.faction === 'allies' && !isNoncombatantMaker(target) && hasStandingIslandBuilding(options.state, 'punso_shrine')) {
+  if (!isNoncombatantMaker(target) && hasStandingIslandBuilding(options.state, 'punso_shrine', target.faction)) {
     mult *= 0.85;
   }
   // Sarangay Mining Camp Alloy: -10% crowd-control duration
@@ -1842,7 +1845,7 @@ export function applyDamageToUnit<TUnit extends SkillBattleUnit>(
     defReduction *= 0.8;
   }
   // Nuno sa Punso Punso Shrine Ancestral Sanctuary: -10% incoming damage while Shrine stands
-  if (target.faction === 'allies' && !isNoncombatantMaker(target) && hasStandingIslandBuilding(ctx.state, 'punso_shrine')) {
+  if (!isNoncombatantMaker(target) && hasStandingIslandBuilding(ctx.state, 'punso_shrine', target.faction)) {
     defReduction *= 0.9;
   }
   // Sarangay Mining Camp Alloy: -20% reduced damage from basic attacks
@@ -4484,10 +4487,13 @@ const VENDOR_CHARM_POOL: readonly VendorCharmId[] = [
 ];
 export const DUWENDE_GUARD_MAX_ALIVE = 4;
 
-function getEligibleIslandAllies<TUnit extends SkillBattleUnit>(allies: readonly TUnit[]): TUnit[] {
+function getEligibleIslandAllies<TUnit extends SkillBattleUnit>(
+  allies: readonly TUnit[],
+  faction: UnitFaction
+): TUnit[] {
   return allies.filter(
     (u) =>
-      u.faction === 'allies' &&
+      u.faction === faction &&
       u.hp > 0 &&
       !isNoncombatantMaker(u) &&
       !u.combat.isMiniature &&
@@ -4499,34 +4505,37 @@ function spawnGuardFromDen<TUnit extends SkillBattleUnit>(
   ctx: SkillBattleContext<TUnit>,
   slot: LaneBuildingSlot,
   aliveGuardCount: number,
-  allUnitsByFaction?: { allies: TUnit[]; systema: TUnit[] }
+  allUnitsByFaction?: { allies: TUnit[]; systema: TUnit[] },
+  faction: UnitFaction = 'allies'
 ): TUnit | null {
   if (!ctx.createDuwendeGuard || slot.isDestroyed || aliveGuardCount >= DUWENDE_GUARD_MAX_ALIVE) {
     return null;
   }
   const offsetIdx = aliveGuardCount;
-  const spawnX = Number((slot.center.x + 2.4 + (offsetIdx % 2) * 1.1).toFixed(2));
+  const dirSign = faction === 'allies' ? 1 : -1;
+  const spawnX = Number((slot.center.x + dirSign * (2.4 + (offsetIdx % 2) * 1.1)).toFixed(2));
   const spawnZ = Number((slot.center.z + (offsetIdx - 1.5) * 1.4).toFixed(2));
   const guard = ctx.createDuwendeGuard(slot, spawnX, spawnZ);
   ctx.state.units.push(guard);
   ctx.events.spawnedUnits.push(guard);
-  if (allUnitsByFaction && !allUnitsByFaction.allies.includes(guard)) {
-    allUnitsByFaction.allies.push(guard);
+  if (allUnitsByFaction && !allUnitsByFaction[faction].includes(guard)) {
+    allUnitsByFaction[faction].push(guard);
   }
   emitSkillSpark(ctx, guard.x, guard.y + 1.4, guard.z, 0x8ef5a8, 'build');
   return guard;
 }
 
-export function spawnDenStartGuardsIfNeeded<TUnit extends SkillBattleUnit>(
+function spawnDenGuardsForLanes<TUnit extends SkillBattleUnit>(
   ctx: SkillBattleContext<TUnit>,
+  lanes: readonly BattleLane[],
+  faction: UnitFaction,
   allUnitsByFaction?: { allies: TUnit[]; systema: TUnit[] }
 ): void {
-  if (!ctx.state.lanes || !ctx.createDuwendeGuard) return;
   let aliveGuards = ctx.state.units.filter(
-    (u) => u.faction === 'allies' && u.hp > 0 && u.combat.isDuwendeGuard
+    (u) => u.faction === faction && u.hp > 0 && u.combat.isDuwendeGuard
   ).length;
-  for (let l = 0; l < ctx.state.lanes.length; l++) {
-    const slots = ctx.state.lanes[l].buildingSlots;
+  for (let l = 0; l < lanes.length; l++) {
+    const slots = lanes[l].buildingSlots;
     for (let sIdx = 0; sIdx < slots.length; sIdx++) {
       const slot = slots[sIdx];
       if (slot.status !== 'occupied' || slot.isDestroyed || slot.buildingKind !== 'underground_den') {
@@ -4535,23 +4544,38 @@ export function spawnDenStartGuardsIfNeeded<TUnit extends SkillBattleUnit>(
       const rt = slot.passiveRuntime ?? (slot.passiveRuntime = createEmptyBuildingPassiveRuntime());
       if (!rt.denStartSpawnDone) {
         rt.denStartSpawnDone = true;
-        const g = spawnGuardFromDen(ctx, slot, aliveGuards, allUnitsByFaction);
+        const g = spawnGuardFromDen(ctx, slot, aliveGuards, allUnitsByFaction, faction);
         if (g) aliveGuards++;
       }
     }
   }
 }
 
-export function stepMakerBuildingPassives<TUnit extends SkillBattleUnit>(
+export function spawnDenStartGuardsIfNeeded<TUnit extends SkillBattleUnit>(
+  ctx: SkillBattleContext<TUnit>,
+  allUnitsByFaction?: { allies: TUnit[]; systema: TUnit[] }
+): void {
+  if (!ctx.createDuwendeGuard) return;
+  if (ctx.state.lanes) {
+    spawnDenGuardsForLanes(ctx, ctx.state.lanes, 'allies', allUnitsByFaction);
+  }
+  if (ctx.state.eastLanes) {
+    spawnDenGuardsForLanes(ctx, ctx.state.eastLanes, 'systema', allUnitsByFaction);
+  }
+}
+
+function stepMakerBuildingPassivesForFaction<TUnit extends SkillBattleUnit>(
   ctx: SkillBattleContext<TUnit>,
   dt: number,
+  lanes: readonly BattleLane[],
+  faction: UnitFaction,
   allUnitsByFaction: { allies: TUnit[]; systema: TUnit[] }
 ): void {
-  if (!ctx.state.lanes) return;
-  const eligibleBase = getEligibleIslandAllies(allUnitsByFaction.allies);
+  const factionUnits = allUnitsByFaction[faction];
+  const eligibleBase = getEligibleIslandAllies(factionUnits, faction);
 
-  for (let l = 0; l < ctx.state.lanes.length; l++) {
-    const slots = ctx.state.lanes[l].buildingSlots;
+  for (let l = 0; l < lanes.length; l++) {
+    const slots = lanes[l].buildingSlots;
     for (let sIdx = 0; sIdx < slots.length; sIdx++) {
       const slot = slots[sIdx];
       if (slot.status !== 'occupied' || !slot.buildingKind) continue;
@@ -4659,7 +4683,7 @@ export function stepMakerBuildingPassives<TUnit extends SkillBattleUnit>(
               .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
             const target = critical[0];
             if (!target) break;
-            applyHealingToUnit(ctx, 'allies', target, target.maxHp * 0.15, allUnitsByFaction.allies);
+            applyHealingToUnit(ctx, faction, target, target.maxHp * 0.15, factionUnits);
             target.combat.sariSariIcd = 20.0;
             rt.storedCount--;
             emitSkillSpark(ctx, target.x, target.y + 1.8, target.z, 0x52e59f, 'heal');
@@ -4736,11 +4760,11 @@ export function stepMakerBuildingPassives<TUnit extends SkillBattleUnit>(
         case 'underground_den': {
           if (slot.isDestroyed) break;
           let aliveGuards = ctx.state.units.filter(
-            (u) => u.faction === 'allies' && u.hp > 0 && u.combat.isDuwendeGuard
+            (u) => u.faction === faction && u.hp > 0 && u.combat.isDuwendeGuard
           ).length;
           if (!rt.denStartSpawnDone) {
             rt.denStartSpawnDone = true;
-            if (spawnGuardFromDen(ctx, slot, aliveGuards, allUnitsByFaction)) {
+            if (spawnGuardFromDen(ctx, slot, aliveGuards, allUnitsByFaction, faction)) {
               aliveGuards++;
             }
           }
@@ -4748,7 +4772,7 @@ export function stepMakerBuildingPassives<TUnit extends SkillBattleUnit>(
             rt.prodTimer += dt;
             while (rt.prodTimer >= 15 && aliveGuards < DUWENDE_GUARD_MAX_ALIVE) {
               rt.prodTimer -= 15;
-              if (spawnGuardFromDen(ctx, slot, aliveGuards, allUnitsByFaction)) {
+              if (spawnGuardFromDen(ctx, slot, aliveGuards, allUnitsByFaction, faction)) {
                 aliveGuards++;
               }
             }
@@ -4810,6 +4834,19 @@ export function stepMakerBuildingPassives<TUnit extends SkillBattleUnit>(
           break;
       }
     }
+  }
+}
+
+export function stepMakerBuildingPassives<TUnit extends SkillBattleUnit>(
+  ctx: SkillBattleContext<TUnit>,
+  dt: number,
+  allUnitsByFaction: { allies: TUnit[]; systema: TUnit[] }
+): void {
+  if (ctx.state.lanes) {
+    stepMakerBuildingPassivesForFaction(ctx, dt, ctx.state.lanes, 'allies', allUnitsByFaction);
+  }
+  if (ctx.state.eastLanes) {
+    stepMakerBuildingPassivesForFaction(ctx, dt, ctx.state.eastLanes, 'systema', allUnitsByFaction);
   }
 }
 

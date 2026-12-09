@@ -1,7 +1,7 @@
+import 'dotenv/config';
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import type {
   MultiplayerPlayerSlot,
@@ -23,13 +23,37 @@ interface InternalRoom {
   winnerUid: string | null;
   sockets: Map<string, WebSocket>;
   updatedAt: number;
+  latestGuestFrame?: import('./src/game/multiplayerTypes.ts').MultiplayerBattleFrame;
+  latestClashStart?: Extract<WsServerMessage, { type: 'match:clash_start' }>;
+  lastBattleFrameAt?: number;
 }
 
 const PORT = Number(process.env.PORT ?? 3000);
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const appRoot = process.cwd();
 
 const rooms = new Map<string, InternalRoom>();
+const firebaseApiKey = process.env.MULTIPLAYER_FIREBASE_API_KEY;
+
+async function verifyFirebaseIdToken(idToken: string): Promise<string | null> {
+  if (!firebaseApiKey || idToken.length > 8192) return null;
+  try {
+    const response = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (!response.ok) return null;
+    const body = (await response.json()) as { users?: Array<{ localId?: string; emailVerified?: boolean }> };
+    const account = body.users?.[0];
+    return account?.emailVerified && account.localId ? account.localId : null;
+  } catch {
+    return null;
+  }
+}
 
 function generateRoomCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -122,13 +146,39 @@ async function createServer(): Promise<void> {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 384 * 1024 });
 
   wss.on('connection', (ws) => {
     let boundRoomId: string | null = null;
     let boundUid: string | null = null;
+    let authenticatedUid: string | null = null;
+    let authenticating = false;
 
     ws.on('message', (raw) => {
+      if (!authenticatedUid) {
+        if (authenticating) return;
+        let authMessage: { type?: string; idToken?: string };
+        try {
+          authMessage = JSON.parse(raw.toString()) as typeof authMessage;
+        } catch {
+          ws.close(4001, 'Authentication required');
+          return;
+        }
+        if (authMessage.type !== 'auth' || typeof authMessage.idToken !== 'string') {
+          ws.close(4001, 'Authentication required');
+          return;
+        }
+        authenticating = true;
+        void verifyFirebaseIdToken(authMessage.idToken).then((uid) => {
+          if (!uid || ws.readyState !== WebSocket.OPEN) {
+            ws.close(4001, 'Verified sign-in required');
+            return;
+          }
+          authenticatedUid = uid;
+          sendJson(ws, { type: 'auth:ok' });
+        });
+        return;
+      }
       let msg: WsClientMessage;
       try {
         msg = JSON.parse(raw.toString()) as WsClientMessage;
@@ -143,6 +193,11 @@ async function createServer(): Promise<void> {
 
       if (msg.type === 'ping') {
         sendJson(ws, { type: 'pong' });
+        return;
+      }
+
+      if ('uid' in msg && msg.uid !== authenticatedUid) {
+        sendJson(ws, { type: 'error', code: 'UID_MISMATCH', message: 'The signed-in account does not match this action.' });
         return;
       }
 
@@ -259,12 +314,14 @@ async function createServer(): Promise<void> {
         const room = rooms.get(sanitizeRoomId(msg.roomId));
         if (!room) return;
         const player = room.players.find((p) => p.uid === msg.uid);
-        if (player) {
-          player.connected = true;
-          room.sockets.set(msg.uid, ws);
-          boundRoomId = room.roomId;
-          boundUid = msg.uid;
+        if (!player) {
+          sendJson(ws, { type: 'error', code: 'NOT_PARTICIPANT', message: 'Join this room before syncing it.' });
+          return;
         }
+        player.connected = true;
+        room.sockets.set(msg.uid, ws);
+        boundRoomId = room.roomId;
+        boundUid = msg.uid;
         sendJson(ws, { type: 'room:state', room: toPublicRoomState(room) });
         const currentPreps = room.prepsByRound.get(room.round);
         if (currentPreps && room.players.length === 2) {
@@ -278,6 +335,12 @@ async function createServer(): Promise<void> {
               preps: currentPreps,
             });
           }
+        }
+        if (!room.latestGuestFrame && room.latestClashStart) {
+          sendJson(ws, room.latestClashStart);
+        }
+        if (room.latestGuestFrame) {
+          sendJson(ws, { type: 'match:battle_frame', frame: room.latestGuestFrame });
         }
         return;
       }
@@ -313,32 +376,69 @@ async function createServer(): Promise<void> {
           room.players.every((p) => Boolean(roundMap && roundMap[p.uid]))
         ) {
           const firstAttackerUid = pickRoundFirstAttackerUid(room, targetRound);
-          broadcastMessage(room, {
+          const clashStart: Extract<WsServerMessage, { type: 'match:clash_start' }> = {
             type: 'match:clash_start',
             roomId: room.roomId,
             round: targetRound,
             firstAttackerUid,
             preps: roundMap,
-          });
+          };
+          room.latestClashStart = clashStart;
+          broadcastMessage(room, clashStart);
           room.round = targetRound + 1;
         }
         return;
       }
 
-      if (msg.type === 'match:finish') {
+      if (msg.type === 'battle:mythic_skill') {
         const room = rooms.get(sanitizeRoomId(msg.roomId));
-        if (!room || room.status === 'finished') return;
-        const validWinner = room.players.some((p) => p.uid === msg.winnerUid);
-        if (!validWinner) return;
-        room.status = 'finished';
-        room.winnerUid = msg.winnerUid;
-        room.updatedAt = Date.now();
-        broadcastMessage(room, {
-          type: 'match:ended',
+        if (!room || room.status !== 'active') return;
+        const sender = room.players.find((player) => player.uid === authenticatedUid);
+        if (!sender || sender.role !== 'guest' || msg.round !== room.round - 1) return;
+        const hostUid = room.players.find((player) => player.role === 'host')?.uid;
+        const hostSocket = hostUid ? room.sockets.get(hostUid) : undefined;
+        if (!hostSocket) return;
+        sendJson(hostSocket, {
+          type: 'match:mythic_skill',
           roomId: room.roomId,
-          winnerUid: msg.winnerUid,
+          senderUid: sender.uid,
+          round: msg.round,
+          mythicUid: sanitizeShortText(msg.mythicUid, '', 128),
+          allyTargetUid: msg.allyTargetUid ? sanitizeShortText(msg.allyTargetUid, '', 128) : undefined,
+          enemyTargetUid: msg.enemyTargetUid ? sanitizeShortText(msg.enemyTargetUid, '', 128) : undefined,
+          pointX: Number.isFinite(msg.pointX) ? Math.max(-100, Math.min(100, msg.pointX!)) : undefined,
+          pointZ: Number.isFinite(msg.pointZ) ? Math.max(-100, Math.min(100, msg.pointZ!)) : undefined,
         });
-        broadcastRoomState(room);
+        return;
+      }
+
+      if (msg.type === 'battle:frame') {
+        const room = rooms.get(sanitizeRoomId(msg.roomId));
+        if (!room || room.status !== 'active' || room.players[0]?.uid !== authenticatedUid) return;
+        if (msg.frame.roomId !== room.roomId || msg.guestFrame.roomId !== room.roomId) return;
+        if (msg.frame.units.length > 144 || msg.guestFrame.units.length > 144) return;
+        const now = Date.now();
+        if (room.latestGuestFrame && msg.guestFrame.seq <= room.latestGuestFrame.seq) return;
+        if (now - (room.lastBattleFrameAt ?? 0) < 50) return;
+        room.lastBattleFrameAt = now;
+        room.latestGuestFrame = msg.guestFrame;
+        room.updatedAt = Date.now();
+        const guestUid = room.players.find((p) => p.role === 'guest')?.uid;
+        const guestSocket = guestUid ? room.sockets.get(guestUid) : undefined;
+        if (guestSocket) sendJson(guestSocket, { type: 'match:battle_frame', frame: msg.guestFrame });
+        if (msg.frame.outcome !== 'ongoing' && guestUid) {
+          const winnerUid = msg.frame.outcome === 'victory' ? room.players[0].uid : guestUid;
+          room.status = 'finished';
+          room.winnerUid = winnerUid;
+          broadcastMessage(room, { type: 'match:ended', roomId: room.roomId, winnerUid });
+          broadcastRoomState(room);
+        }
+        return;
+      }
+
+      if (msg.type === 'match:finish') {
+        // Match outcomes are decided by the host's authoritative battle frame.
+        return;
       }
     });
 
@@ -377,7 +477,7 @@ async function createServer(): Promise<void> {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
+    const distDir = path.resolve(appRoot, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));

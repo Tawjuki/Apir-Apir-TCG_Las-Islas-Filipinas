@@ -53,6 +53,7 @@ import {
   createEmptyMakerSlots,
   createEmptyToolFoodSlots,
   createLaneBattleState,
+  createSeededRng,
   DEFAULT_SQUAD_FORMATION,
   deployDropZoneSlotUnit,
   deployHandCardDirectToMap,
@@ -229,6 +230,8 @@ import {
 import { resolveRenderQualityProfile } from '../game/qualityProfile';
 import { sharedMultiplayerClient } from '../game/multiplayerClient';
 import {
+  applyServerBattleFrameToClientState,
+  buildPerspectiveBattleFrame,
   applyOpponentMultiplayerPrepAndStartBattle,
   serializeLocalPlayerPrep,
 } from '../game/multiplayerSync';
@@ -1991,10 +1994,35 @@ export const PlayView: React.FC<PlayViewProps> = ({
         phygitalDeckCards: initialPhygitalDeckCardsRef.current,
       }
     );
+    const multiplayerRng = multiplayerSessionRef.current
+      ? createSeededRng(multiplayerSessionRef.current.seed)
+      : Math.random;
+    const mpClientUidByServerUid = new Map<string, string>();
+    let mpFrameSequence = 0;
+    let lastMpFrameAt = 0;
+    let lastMpFramePhase = '';
+
+    const requestMythicSkill = (
+      mythicUid: string,
+      targetOpts: Parameters<typeof activateMythicSkill>[2] = {}
+    ): ReturnType<typeof activateMythicSkill> => {
+      const mpSession = multiplayerSessionRef.current;
+      if (mpSession?.role === 'guest') {
+        sharedMultiplayerClient.send({
+          type: 'battle:mythic_skill',
+          roomId: mpSession.roomId,
+          uid: mpSession.localUid,
+          round: battleState.round,
+          mythicUid,
+          ...targetOpts,
+        });
+        return { ok: true, sparks: [], projectiles: [] };
+      }
+      return activateMythicSkill(battleState, mythicUid, targetOpts, multiplayerRng);
+    };
 
     // Subscribe to WebSocket clash synchronization when playing an online 1v1 multiplayer match
     let lastSubmittedMpRound = 0;
-    let mpMatchFinishSent = false;
     if (multiplayerSessionRef.current) {
       const mpSession = multiplayerSessionRef.current;
       sharedMultiplayerClient.setSessionContext(mpSession.roomId, mpSession.localUid);
@@ -2007,10 +2035,49 @@ export const PlayView: React.FC<PlayViewProps> = ({
             battleState,
             opponentPayload,
             msg.firstAttackerUid,
-            mpSession.localUid
+            mpSession.localUid,
+            multiplayerRng,
+            mpClientUidByServerUid
           );
           syncBattleHudState(true);
           requestRender();
+        },
+        onBattleFrame: (frame) => {
+          if (cancelled || mpSession.role !== 'guest' || frame.roomId !== mpSession.roomId) return;
+          if (frame.phase === 'player_prep' && battleState.phase !== 'battle' && frame.round <= battleState.round) return;
+          applyServerBattleFrameToClientState(battleState, frame, undefined, multiplayerRng);
+          syncBattleHudState(true);
+          requestRender();
+        },
+        onBattleSkill: (msg) => {
+          if (cancelled || mpSession.role !== 'host' || msg.roomId !== mpSession.roomId || msg.round !== battleState.round) return;
+          const resolveClientUid = (clientUid: string | undefined) => {
+            if (!clientUid) return undefined;
+            for (const [serverUid, sourceUid] of mpClientUidByServerUid) {
+              if (sourceUid === clientUid) return serverUid;
+            }
+            return undefined;
+          };
+          const serverMythicUid = resolveClientUid(msg.mythicUid);
+          const serverAllyTargetUid = resolveClientUid(msg.allyTargetUid);
+          if (!serverMythicUid || (msg.allyTargetUid && !serverAllyTargetUid)) return;
+          const result = activateMythicSkill(
+            battleState,
+            serverMythicUid,
+            {
+              allyTargetUid: serverAllyTargetUid,
+              enemyTargetUid: msg.enemyTargetUid,
+              pointX: msg.pointX === undefined ? undefined : -msg.pointX,
+              pointZ: msg.pointZ,
+            },
+            multiplayerRng,
+            'systema'
+          );
+          if (result.ok) {
+            emitMythicSkillVfx(result.sparks, result.projectiles);
+            syncBattleHudState(true);
+            requestRender();
+          }
         },
       });
       sharedMultiplayerClient.connect();
@@ -3142,14 +3209,15 @@ export const PlayView: React.FC<PlayViewProps> = ({
       const battleEvents = stepLaneBattle(
         battleState,
         Math.min(battleSimDt, 0.05),
-        battlePausedRef.current
+        battlePausedRef.current,
+        multiplayerRng
       );
       if (battleSimDt > 0.05) {
         let remSim = battleSimDt - 0.05;
         while (remSim > 1e-6) {
           const slice = Math.min(remSim, 0.05);
           remSim -= slice;
-          const ev = stepLaneBattle(battleState, slice, battlePausedRef.current);
+          const ev = stepLaneBattle(battleState, slice, battlePausedRef.current, multiplayerRng);
           if (ev.spawnedUnits.length) battleEvents.spawnedUnits.push(...ev.spawnedUnits);
           if (ev.removedUnitIds.length) battleEvents.removedUnitIds.push(...ev.removedUnitIds);
           if (ev.completedBuildings.length) battleEvents.completedBuildings.push(...ev.completedBuildings);
@@ -3162,6 +3230,42 @@ export const PlayView: React.FC<PlayViewProps> = ({
           battleEvents.phaseChanged = battleEvents.phaseChanged || ev.phaseChanged;
           battleEvents.roundCardsGranted += ev.roundCardsGranted;
         }
+      }
+      if (
+        battleState.isMultiplayer &&
+        multiplayerSessionRef.current?.role === 'host' &&
+        (battleState.phase === 'battle' || battleState.phase === 'player_prep' || battleState.phase === 'finished') &&
+        (battleState.phase !== lastMpFramePhase || now - lastMpFrameAt >= 120)
+      ) {
+        lastMpFrameAt = now;
+        lastMpFramePhase = battleState.phase;
+        const mpSession = multiplayerSessionRef.current;
+        const events = {
+          sparks: battleEvents.sparks,
+          projectiles: battleEvents.projectiles,
+          completedBuildings: battleEvents.completedBuildings,
+        };
+        sharedMultiplayerClient.send({
+          type: 'battle:frame',
+          roomId: mpSession.roomId,
+          uid: mpSession.localUid,
+          frame: buildPerspectiveBattleFrame(
+            battleState,
+            mpSession.roomId,
+            ++mpFrameSequence,
+            'host',
+            events,
+            mpClientUidByServerUid
+          ),
+          guestFrame: buildPerspectiveBattleFrame(
+            battleState,
+            mpSession.roomId,
+            mpFrameSequence,
+            'guest',
+            events,
+            mpClientUidByServerUid
+          ),
+        });
       }
       if (battleEvents.roundCardsGranted > 0) {
         if (isPhygitalScene) {
@@ -4052,25 +4156,6 @@ export const PlayView: React.FC<PlayViewProps> = ({
             });
           }
         }
-      }
-
-      if (
-        battleState.isMultiplayer &&
-        battleState.outcome !== 'ongoing' &&
-        !mpMatchFinishSent &&
-        multiplayerSessionRef.current
-      ) {
-        mpMatchFinishSent = true;
-        const mpSession = multiplayerSessionRef.current;
-        sharedMultiplayerClient.send({
-          type: 'match:finish',
-          roomId: mpSession.roomId,
-          uid: mpSession.localUid,
-          winnerUid:
-            battleState.outcome === 'victory'
-              ? mpSession.localUid
-              : mpSession.opponentUid,
-        });
       }
 
       const hasEvent =
@@ -5845,7 +5930,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       ) {
         setArmedMythicSkill(null);
         armedMythicSkillRef.current = null;
-        const res = activateMythicSkill(battleState, mythic.uid, {});
+        const res = requestMythicSkill(mythic.uid, {});
         if (res.ok) {
           emitMythicSkillVfx(res.sparks, res.projectiles);
           playPurchaseSfx(settingsRef.current);
@@ -7987,7 +8072,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
             if (!ally) {
               flashDropZoneHintRef.current('Click an Allied Unit to target');
             } else if (armedSkill.kind === 'ally_unit') {
-              const res = activateMythicSkill(battleState, armedSkill.mythicUid, {
+              const res = requestMythicSkill(armedSkill.mythicUid, {
                 allyTargetUid: ally.uid,
               });
               if (res.ok) {
@@ -8021,8 +8106,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
             if (!enemy) {
               flashDropZoneHintRef.current('Click an Enemy Unit to target');
             } else {
-              const res = activateMythicSkill(
-                battleState,
+              const res = requestMythicSkill(
                 armedSkill.mythicUid,
                 armedSkill.kind === 'ally_then_enemy'
                   ? { allyTargetUid: armedSkill.allyTargetUid, enemyTargetUid: enemy.uid }
@@ -8044,7 +8128,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
             if (!ptBoard) {
               flashDropZoneHintRef.current('Click a point on the battlefield');
             } else {
-              const res = activateMythicSkill(battleState, armedSkill.mythicUid, {
+              const res = requestMythicSkill(armedSkill.mythicUid, {
                 pointX: ptBoard.x,
                 pointZ: ptBoard.z,
               });

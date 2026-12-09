@@ -3,6 +3,7 @@ import {
   clearBuildingSlot,
   completeBuildingInSlot,
   createBattleLanes,
+  createEastMultiplayerLanes,
   destroyBuildingInSlot,
   getLaneAtPosition,
   reserveBuildingSlot,
@@ -460,6 +461,7 @@ export interface LaneBattleState {
   playMode: PlayMode;
   isMultiplayer: boolean;
   lanes: BattleLane[];
+  eastLanes?: BattleLane[];
   activeWestIsland: IslandSlotIndex;
   activeEastIsland: IslandSlotIndex;
   westIslands: PlayerIslandState[];
@@ -486,6 +488,7 @@ export interface LaneBattleState {
   westKeepHp: number;
   westKeepMaxHp: number;
   eastKeepHp: number;
+  eastKeepMaxHp: number;
   playerHp: number;
   enemyHp: number;
   round: number;
@@ -500,6 +503,7 @@ export interface LaneBattleState {
   battleRoundElapsed: number;
   siegeEndTimer: number | null;
   guardianCooldown: number;
+  eastGuardianCooldown: number;
   units: LaneUnitEntity[];
   miniatures: LaneUnitEntity[];
   effects: BattlefieldEffectsState;
@@ -687,6 +691,16 @@ function assignNextPhygitalCardCode(state: {
   return formatPhysicalCardCode(fallbackNum) ?? '001';
 }
 
+export function createSeededRng(seed: number): () => number {
+  let t = (Math.floor(seed) || 1) >>> 0;
+  return () => {
+    t = (t + 0x6d2b79f5) | 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export interface CreateLaneBattleOptions {
   playMode?: PlayMode;
   isMultiplayer?: boolean;
@@ -818,10 +832,12 @@ export function createLaneBattleState(
     cardId ? formatSequentialCardAppearanceCode(nextDigitalCardSeq++) : null
   );
 
+  const isMultiplayer = Boolean(options?.isMultiplayer);
   return {
     playMode,
-    isMultiplayer: Boolean(options?.isMultiplayer),
+    isMultiplayer,
     lanes: westIslands[0].lanes,
+    eastLanes: isMultiplayer ? createEastMultiplayerLanes() : undefined,
     activeWestIsland: westIslands[0].index,
     activeEastIsland: 0,
     westIslands,
@@ -848,6 +864,7 @@ export function createLaneBattleState(
     westKeepHp: KEEP_MAX_HP,
     westKeepMaxHp: KEEP_MAX_HP,
     eastKeepHp: KEEP_MAX_HP,
+    eastKeepMaxHp: KEEP_MAX_HP,
     playerHp: PLAYER_MAX_HP,
     enemyHp: PLAYER_MAX_HP,
     round: 1,
@@ -862,6 +879,7 @@ export function createLaneBattleState(
     battleRoundElapsed: 0,
     siegeEndTimer: null,
     guardianCooldown: 0,
+    eastGuardianCooldown: 0,
     units: [],
     miniatures: [],
     effects: createEmptyBattlefieldEffects(),
@@ -916,8 +934,11 @@ export function createUnitEntity(
   const offsetPattern = ((seq % 5) - 2) * 0.58;
   const heading = faction === 'allies' ? Math.PI / 2 : -Math.PI / 2;
   const makerBuilding =
-    faction === 'allies' && !meta.isMythic ? getMakerBuildingId(unitId as UnitId) : null;
-  const lane = state.lanes[laneIndex] ?? state.lanes[0];
+    (faction === 'allies' || (state.isMultiplayer && faction === 'systema')) && !meta.isMythic
+      ? getMakerBuildingId(unitId as UnitId)
+      : null;
+  const targetLanes = faction === 'allies' ? state.lanes : (state.eastLanes ?? state.lanes);
+  const lane = targetLanes[laneIndex] ?? targetLanes[0];
   let emptySlot = null;
   if (makerBuilding && lane) {
     let bestDist = Infinity;
@@ -1000,22 +1021,24 @@ export function createDuwendeGuardEntity(
 ): LaneUnitEntity {
   const seq = state.nextEntitySeq++;
   const laneIndex = (slot.laneIndex ?? 0) as LaneIndex;
+  const faction: UnitFaction = slot.side === 'east' ? 'systema' : 'allies';
+  const heading = faction === 'allies' ? Math.PI / 2 : -Math.PI / 2;
   const startY = getBattleLaneGroundY(spawnX, spawnZ);
   return {
-    uid: `allies-duwende-guard-${seq}`,
+    uid: `${faction}-duwende-guard-${seq}`,
     unitId: 'duwende',
-    faction: 'allies',
+    faction,
     unitClass: 'makers',
     laneIndex,
     laneOffsetZ: 0,
     x: spawnX,
     y: startY,
     z: spawnZ,
-    heading: Math.PI / 2,
+    heading,
     startX: spawnX,
     startY,
     startZ: spawnZ,
-    startHeading: Math.PI / 2,
+    startHeading: heading,
     startLaneIndex: laneIndex,
     hp: 55,
     maxHp: 55,
@@ -1058,7 +1081,7 @@ const FRONTIER_MINIATURE_OFFSETS: readonly { dx: number; dz: number }[] = [
 
 export const FRONTIER_MINIATURE_COUNT = FRONTIER_MINIATURE_OFFSETS.length;
 
-function syncLeaderMiniaturesAnchor(
+export function syncLeaderMiniaturesAnchor(
   state: Pick<LaneBattleState, 'lanes' | 'miniatures' | 'phase'>,
   leader: LaneUnitEntity
 ): void {
@@ -1405,7 +1428,7 @@ export function drawCardFromBox(state: LaneBattleState): {
   return { ok: true, unitId, handIndex: emptyIdx, cardCode };
 }
 
-function grantRoundCardsToBox(
+export function grantRoundCardsToBox(
   state: LaneBattleState,
   count = ROUND_CARD_BOX_GRANT
 ): number {
@@ -4149,7 +4172,8 @@ export function activateMythicSkill(
   state: LaneBattleState,
   mythicUid: string,
   targetOpts: MythicSkillTargetOptions = {},
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  faction: UnitFaction = 'allies'
 ): {
   ok: boolean;
   reason?: string;
@@ -4160,7 +4184,7 @@ export function activateMythicSkill(
     return { ok: false, reason: 'Mythical active skills can only be activated during battle.', sparks: [], projectiles: [] };
   }
   const unit = state.units.find(
-    (u) => u.uid === mythicUid && u.faction === 'allies' && u.hp > 0 && isMythicHeroId(u.unitId)
+    (u) => u.uid === mythicUid && u.faction === faction && u.hp > 0 && isMythicHeroId(u.unitId)
   );
   if (!unit) {
     return { ok: false, reason: 'Mythical hero is unavailable.', sparks: [], projectiles: [] };
@@ -4343,7 +4367,10 @@ function applyEnemyRoguelikeBuff(state: LaneBattleState, buffId: RoguelikeBuffId
   return applyFactionStatsUpgrade(state, 'systema', buffId);
 }
 
-export function enterBattlePhase(state: LaneBattleState): LaneUnitEntity[] {
+export function enterBattlePhase(
+  state: LaneBattleState,
+  rng: () => number = Math.random
+): LaneUnitEntity[] {
   state.phase = 'battle';
   state.battleRoundElapsed = 0;
   state.siegeEndTimer = null;
@@ -4367,7 +4394,7 @@ export function enterBattlePhase(state: LaneBattleState): LaneUnitEntity[] {
   spawnDenStartGuardsIfNeeded({
     state,
     events: startEvents,
-    rng: Math.random,
+    rng,
     constrainPosition: (u, px, pz) => constrainToDryGroundOrBridge(u, px, pz, state.lanes),
     getGroundY: (gx, gz) => getBattleLaneGroundY(gx, gz),
     createSeveredUpperBody: (leader) => createSeveredUpperBodyEntity(state, leader),
@@ -4644,7 +4671,7 @@ export function getLaneBattleHudSnapshot(state: LaneBattleState): LaneBattleHudS
     westKeepHp: Math.max(0, Math.round(state.westKeepHp)),
     westKeepMaxHp: state.westKeepMaxHp,
     eastKeepHp: Math.max(0, Math.round(state.eastKeepHp)),
-    eastKeepMaxHp: KEEP_MAX_HP,
+    eastKeepMaxHp: state.eastKeepMaxHp,
     playerHp: state.playerHp,
     playerMaxHp: PLAYER_MAX_HP,
     enemyHp: state.enemyHp,
@@ -4768,7 +4795,7 @@ function constrainToDryGroundOrBridge(
   unit.y = getBattleLaneGroundY(unit.x, unit.z);
 }
 
-function resetUnitToStartingPosition(unit: LaneUnitEntity): void {
+export function resetUnitToStartingPosition(unit: LaneUnitEntity): void {
   if (unit.hp <= 0) return;
   unit.x = unit.startX;
   unit.y = unit.startY;
@@ -4785,6 +4812,19 @@ function transitionToNextPrepTurn(
   events: LaneBattleStepEvents,
   rng: () => number
 ): void {
+  if (state.isMultiplayer) {
+    const keptUnits: LaneUnitEntity[] = [];
+    for (let i = 0; i < state.units.length; i++) {
+      const u = state.units[i];
+      if (u.hp <= 0 || u.combat.isSeveredUpperBody) {
+        events.removedUnitIds.push(u.uid);
+      } else {
+        keptUnits.push(u);
+      }
+    }
+    state.units = keptUnits;
+  }
+
   // Remove temporary Manananggal severed upper bodies; permanent dead miniatures stay dead
   const keptMiniatures: LaneUnitEntity[] = [];
   for (let i = 0; i < state.miniatures.length; i++) {
@@ -5084,6 +5124,46 @@ export function stepLaneBattle(
     }
   }
 
+  // Symmetric East Sanctuary Guardian defense bolt in 1v1 Multiplayer if Allies breach deep East (x >= 36)
+  if (state.isMultiplayer) {
+    state.eastGuardianCooldown = Math.max(0, state.eastGuardianCooldown - dt);
+    if (state.eastGuardianCooldown <= 0) {
+      let eastBreachTarget: LaneUnitEntity | null = null;
+      for (const u of state.units) {
+        if (u.faction === 'allies' && u.hp > 0 && u.x >= 36) {
+          if (!eastBreachTarget || u.x > eastBreachTarget.x) {
+            eastBreachTarget = u;
+          }
+        }
+      }
+      if (eastBreachTarget) {
+        state.eastGuardianCooldown = 2.6 * state.enemyBuffModifiers.guardianCooldownMultiplier;
+        const boltDmg = 24 + Math.round(state.enemyBuffModifiers.guardianDamageBonus * 0.25);
+        eastBreachTarget.hp = Math.max(0, Number((eastBreachTarget.hp - boltDmg).toFixed(2)));
+        events.projectiles.push({
+          fromX: 72,
+          fromY: 4.8,
+          fromZ: 0,
+          toX: eastBreachTarget.x,
+          toY: eastBreachTarget.y + 1.6,
+          toZ: eastBreachTarget.z,
+          color: 0xff4058,
+          kind: 'lance',
+          arcHeight: 0.65,
+          durationSec: 0.24,
+          scale: 1.35,
+        });
+        events.sparks.push({
+          x: eastBreachTarget.x,
+          y: eastBreachTarget.y + 1.8,
+          z: eastBreachTarget.z,
+          color: 0xff4058,
+          kind: 'strike',
+        });
+      }
+    }
+  }
+
   // Pre-partition alive combatant units + surviving Frontier miniatures by faction
   const aliveAllies: LaneUnitEntity[] = [];
   const aliveSystema: LaneUnitEntity[] = [];
@@ -5139,7 +5219,8 @@ export function stepLaneBattle(
         }
       }
       if (unit.targetBuildingSlotId) {
-        const lane = state.lanes[unit.laneIndex];
+        const factionLanes = unit.faction === 'allies' ? state.lanes : (state.eastLanes ?? state.lanes);
+        const lane = factionLanes[unit.laneIndex];
         const slot = lane?.buildingSlots.find((s) => s.id === unit.targetBuildingSlotId);
         if (slot && slot.reservedByUnitId === unit.uid && slot.status !== 'occupied') {
           clearBuildingSlot(slot);
@@ -5161,9 +5242,10 @@ export function stepLaneBattle(
     if (isNoncombatantMaker(unit) && !unit.combat.isMiniature) {
       // Passive Makers are invulnerable, construct the island building, and work beside it without fighting
       unit.hp = unit.maxHp;
+      const factionLanes = unit.faction === 'allies' ? state.lanes : (state.eastLanes ?? state.lanes);
 
-      if (unit.faction === 'allies' && unit.targetBuildingSlotId && unit.pendingBuildingId) {
-        const lane = state.lanes[unit.laneIndex];
+      if ((unit.faction === 'allies' || (state.isMultiplayer && unit.faction === 'systema')) && unit.targetBuildingSlotId && unit.pendingBuildingId) {
+        const lane = factionLanes[unit.laneIndex];
         const slot = lane?.buildingSlots.find((s) => s.id === unit.targetBuildingSlotId);
         if (
           !slot ||
@@ -5194,7 +5276,7 @@ export function stepLaneBattle(
               unit.isBuilding = true;
             }
             unit.animState = 'attack';
-            unit.heading = Math.PI / 2;
+            unit.heading = unit.faction === 'allies' ? Math.PI / 2 : -Math.PI / 2;
             unit.buildTimer -= dt;
             if (unit.buildTimer <= 0) {
               const buildingId = unit.pendingBuildingId;
@@ -5208,7 +5290,7 @@ export function stepLaneBattle(
                 x: slot.center.x,
                 y: slot.center.y + 2.4,
                 z: slot.center.z,
-                color: 0xf0c86e,
+                color: unit.faction === 'allies' ? 0xf0c86e : 0xff4058,
                 kind: 'build',
               });
               unit.targetBuildingSlotId = null;
@@ -5222,10 +5304,10 @@ export function stepLaneBattle(
 
       // Station passive Maker right beside the dedicated building slot to tend/work peacefully
       const homeSlot =
-        state.lanes[unit.laneIndex]?.buildingSlots[0] ?? state.lanes[0]?.buildingSlots[0];
-      const homeX = homeSlot?.center.x ?? -72;
+        factionLanes[unit.laneIndex]?.buildingSlots[0] ?? factionLanes[0]?.buildingSlots[0];
+      const homeX = homeSlot?.center.x ?? (unit.faction === 'allies' ? -72 : 72);
       const homeZ = homeSlot?.center.z ?? 0;
-      const workX = homeX + 5.8;
+      const workX = homeX + (unit.faction === 'allies' ? 5.8 : -5.8);
       const workZ = homeZ + unit.laneOffsetZ * 2.2;
       const dxWork = workX - unit.x;
       const dzWork = workZ - unit.z;
@@ -5510,7 +5592,9 @@ export function stepLaneBattle(
 
     // Attack enemy Keep / West lane deployment end once pushed to end of lane
     const lane = state.lanes[unit.laneIndex];
-    const westLaneEndX = lane?.bounds.minX ?? PLAYER_DEPLOYMENT_ZONE.minX;
+    const westLaneEndX = state.isMultiplayer
+      ? -68
+      : (lane?.bounds.minX ?? PLAYER_DEPLOYMENT_ZONE.minX);
     const atEnemyKeep =
       !unit.combat.isSeveredUpperBody &&
       !moveOverride &&
@@ -5539,10 +5623,12 @@ export function stepLaneBattle(
           });
         } else {
           state.westKeepHp = Math.max(0, state.westKeepHp - siegeDmg);
-          maybeEmitRangeProjectile(unit, westLaneEndX - 1.5, 3.0, unit.z, events);
+          const westImpactX = state.isMultiplayer ? -72 : westLaneEndX - 1.5;
+          const westImpactY = state.isMultiplayer ? 3.4 : 3.0;
+          maybeEmitRangeProjectile(unit, westImpactX, westImpactY, unit.z, events);
           events.sparks.push({
-            x: westLaneEndX - 1.5,
-            y: 3.0,
+            x: westImpactX,
+            y: westImpactY,
             z: unit.z,
             color: 0xff2c45,
             kind: 'keep',
@@ -5664,7 +5750,7 @@ export function stepLaneBattle(
     }
 
     state.westKeepHp = state.westKeepMaxHp;
-    state.eastKeepHp = KEEP_MAX_HP;
+    state.eastKeepHp = state.eastKeepMaxHp;
     transitionToNextPrepTurn(state, events, rng);
   };
 
@@ -5685,7 +5771,7 @@ export function stepLaneBattle(
     state.siegeEndTimer -= dt;
     if (state.siegeEndTimer <= 0) {
       const loser: UnitFaction =
-        state.eastKeepHp < KEEP_MAX_HP
+        state.eastKeepHp < state.eastKeepMaxHp
           ? 'systema'
           : state.westKeepHp < state.westKeepMaxHp
             ? 'allies'
@@ -5712,7 +5798,7 @@ export function stepLaneBattle(
         if (aliveSystema.length > 0 || state.westKeepHp < state.westKeepMaxHp) {
           loser = 'allies';
         }
-      } else {
+      } else if (!state.isMultiplayer || aliveAllies.length > 0 || state.eastKeepHp < state.eastKeepMaxHp) {
         loser = 'systema';
       }
       applyRoundLossAndAdvance(loser, false);

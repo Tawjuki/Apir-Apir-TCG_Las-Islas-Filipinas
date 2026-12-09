@@ -44,12 +44,12 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
       },
       onError: (msg) => setErrorMsg(msg),
     });
-    sharedMultiplayerClient.connect();
+    if (user) sharedMultiplayerClient.connect();
 
     return () => {
       sharedMultiplayerClient.setListeners({});
     };
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     if (!room || !user) return;
