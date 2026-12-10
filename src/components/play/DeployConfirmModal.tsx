@@ -4,7 +4,7 @@ import { playClickSfx } from '../../game/audio';
 import type { BattleCardId } from '../../game/equipment';
 import type { GameSettings } from '../../game/types';
 import { UI_ICONS } from '../../game/uiIcons';
-import { resolveRealDigitalCardMeta } from './PhygitalCardStagingDock';
+import { resolveRealDigitalCardMeta } from '../../game/battleCardMeta';
 
 export interface DeployConfirmModalProps {
   cardId: BattleCardId;

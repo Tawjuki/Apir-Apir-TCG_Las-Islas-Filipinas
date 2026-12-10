@@ -1,12 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { X } from 'lucide-react';
 import { playClickSfx, playHoverSfx } from '../game/audio';
-import { detectSoftwareGl, resolveRenderQualityProfile } from '../game/qualityProfile';
+import { resolveRenderQuality } from '../game/qualityProfile';
 import { createShopCabinet3D, SHOP_CABINET_SLOT_COUNT } from '../game/shopCabinet3d';
 import { UI_ICONS } from '../game/uiIcons';
 import type { GameSettings } from '../game/types';
+import {
+  applyRoomEnvironment,
+  createConfiguredWebGLRenderer,
+  scheduleSoftwareGlAfterDraw,
+} from '../game/webglHelpers';
 
 interface ShopOverlayModalProps {
   pearls: number;
@@ -39,30 +43,19 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareGl();
-    const qualityProfile = resolveRenderQualityProfile(
-      settingsRef.current.qualityPreset,
-      isSoftwareGl
-    );
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: qualityProfile.antialias,
-        alpha: true,
-        powerPreference: 'high-performance',
-      });
-    } catch {
+    const qualityProfile = resolveRenderQuality(settingsRef.current.qualityPreset);
+    const maybeRenderer = createConfiguredWebGLRenderer({
+      qualityProfile,
+      alpha: true,
+      toneMappingExposure: 1.08,
+      clearColor: 0x000000,
+      clearAlpha: 0,
+    });
+    if (!maybeRenderer) {
       setWebglFailed(true);
       return;
     }
-
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(qualityProfile.getPixelRatio(window.devicePixelRatio || 1));
-    renderer.shadowMap.enabled = qualityProfile.shadowsEnabled;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setClearColor(0x000000, 0);
+    const renderer = maybeRenderer;
 
     const canvas = renderer.domElement;
     canvas.style.width = '100%';
@@ -71,12 +64,7 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
     container.replaceChildren(canvas);
 
     const scene = new THREE.Scene();
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    const disposeEnv = applyRoomEnvironment(renderer, scene);
 
     const hemi = new THREE.HemisphereLight(0xffe7c2, 0x202938, 1.0);
     scene.add(hemi);
@@ -84,11 +72,11 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
     const keyLight = new THREE.DirectionalLight(0xffebcc, 1.85);
     keyLight.position.set(-28, 36, 52);
     keyLight.castShadow = qualityProfile.shadowsEnabled;
-    const modalShadowSize = qualityProfile.shadowsEnabled
-      ? Math.min(512, qualityProfile.shadowMapSize)
-      : 256;
-    keyLight.shadow.mapSize.width = modalShadowSize;
-    keyLight.shadow.mapSize.height = modalShadowSize;
+    if (qualityProfile.shadowsEnabled && qualityProfile.shadowMapSize > 0) {
+      const modalShadowSize = Math.min(512, qualityProfile.shadowMapSize);
+      keyLight.shadow.mapSize.width = modalShadowSize;
+      keyLight.shadow.mapSize.height = modalShadowSize;
+    }
     keyLight.shadow.bias = -0.0005;
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
@@ -110,7 +98,7 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
 
     const maxAniso = qualityProfile.getMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
     const shopCabinet = createShopCabinet3D(
-      !qualityProfile.isLow,
+      qualityProfile.shadowsEnabled,
       qualityProfile.shadowsEnabled,
       maxAniso,
       {
@@ -232,42 +220,18 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
 
     let disposed = false;
     let frameId = 0;
+    let cancelAfterDraw: (() => void) | null = null;
     const startMs = performance.now();
     let prevMs = startMs;
-
-    function afterDraw(cb: () => void) {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      if (!sync) {
-        frameId = window.setTimeout(cb, 80);
-        return;
-      }
-      gl.flush();
-      const poll = () => {
-        if (disposed) {
-          gl.deleteSync(sync);
-          return;
-        }
-        const status = gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (status === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
-    }
 
     function tick() {
       if (disposed) return;
       const now = performance.now();
-      const elapsedSec = Math.max(0, (now - startMs) / 1000);
-      const dt = Math.min(0.05, Math.max(0.001, (now - prevMs) / 1000));
+      const dt = Math.min(qualityProfile.maxFrameDt, Math.max(0.001, (now - prevMs) / 1000));
       prevMs = now;
 
-      if (!settingsRef.current.reducedMotion && elapsedSec < 0.24) {
-        const p = elapsedSec / 0.24;
+      if (!settingsRef.current.reducedMotion && elapsedSec(now, startMs) < 0.24) {
+        const p = elapsedSec(now, startMs) / 0.24;
         const easeOut = 1 - Math.pow(1 - p, 3);
         shopCabinet.group.scale.setScalar(0.9 + 0.1 * easeOut);
       } else {
@@ -275,7 +239,7 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
       }
 
       shopCabinet.update(
-        elapsedSec,
+        elapsedSec(now, startMs),
         hoveredCabinet,
         hoveredSlotIndex,
         dt,
@@ -283,11 +247,15 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
       );
       renderer.render(scene, camera);
 
-      if (isSoftwareGl) {
-        afterDraw(tick);
+      if (qualityProfile.useFenceSyncPacing) {
+        cancelAfterDraw = scheduleSoftwareGlAfterDraw(renderer, () => !disposed, tick);
       } else {
         frameId = requestAnimationFrame(tick);
       }
+    }
+
+    function elapsedSec(nowMs: number, originMs: number): number {
+      return Math.max(0, (nowMs - originMs) / 1000);
     }
 
     tick();
@@ -295,7 +263,7 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
+      cancelAfterDraw?.();
       resizeObs?.disconnect();
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerleave', onPointerLeave);
@@ -304,7 +272,7 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
       canvas.removeEventListener('webglcontextlost', onContextLost);
       scene.remove(shopCabinet.group);
       shopCabinet.dispose();
-      envTarget.dispose();
+      disposeEnv();
       renderer.dispose();
       container.replaceChildren();
     };

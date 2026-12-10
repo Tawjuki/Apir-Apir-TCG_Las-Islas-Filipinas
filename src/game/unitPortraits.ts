@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { isEquipmentCardId, type BattleCardId, type EquipmentCardId } from './equipment';
 import {
   createMythicUnitVisualAdapter,
@@ -11,9 +10,10 @@ import {
   getSharedUnitShowcaseMaterials,
   type UnitVisual,
 } from './units';
-import { detectSoftwareGl, resolveRenderQualityProfile } from './qualityProfile';
+import { resolveRenderQuality } from './qualityProfile';
 import type { QualityPreset } from './types';
 import { createEquipmentModel, type EquipmentVisual } from './voxelEquipment';
+import { applyRoomEnvironment, createConfiguredWebGLRenderer } from './webglHelpers';
 
 const PORTRAIT_FOV_DEG = 24;
 const PORTRAIT_TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(PORTRAIT_FOV_DEG * 0.5));
@@ -163,37 +163,28 @@ export function createUnitPortraitStudio(
   canvas.width = PORTRAIT_WIDTH_PX;
   canvas.height = PORTRAIT_HEIGHT_PX;
 
-  const isSoftwareGl = detectSoftwareGl();
-  const qualityProfile = resolveRenderQualityProfile(qualityPreset, isSoftwareGl);
-  let renderer: THREE.WebGLRenderer;
-  try {
-    renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: qualityProfile.antialias,
-      alpha: true,
-      preserveDrawingBuffer: true,
-      powerPreference: 'high-performance',
-    });
-  } catch {
+  const qualityProfile = resolveRenderQuality(qualityPreset);
+  const renderer = createConfiguredWebGLRenderer({
+    qualityProfile,
+    canvas,
+    alpha: true,
+    preserveDrawingBuffer: true,
+    toneMappingExposure: 1.08,
+    pixelRatio: 1,
+    clearColor: 0x000000,
+    clearAlpha: 0,
+    size: {
+      width: PORTRAIT_WIDTH_PX,
+      height: PORTRAIT_HEIGHT_PX,
+      updateStyle: false,
+    },
+  });
+  if (!renderer) {
     return null;
   }
 
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
-  renderer.setPixelRatio(1);
-  renderer.setSize(PORTRAIT_WIDTH_PX, PORTRAIT_HEIGHT_PX, false);
-  renderer.setClearColor(0x000000, 0);
-
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  const roomEnv = new RoomEnvironment();
-  const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-  const envTex = envTarget.texture;
-  roomEnv.dispose();
-  pmremGenerator.dispose();
-
   const scene = new THREE.Scene();
-  scene.environment = envTex;
+  const disposeEnv = applyRoomEnvironment(renderer, scene);
 
   const hemi = new THREE.HemisphereLight(0xfff1dc, 0x263142, 1.05);
   scene.add(hemi);
@@ -273,7 +264,7 @@ export function createUnitPortraitStudio(
       return dataUrl;
     },
     dispose: () => {
-      envTarget.dispose();
+      disposeEnv();
       renderer.dispose();
     },
   };

@@ -3,6 +3,7 @@ import type { QualityPreset } from './types';
 export interface RenderQualityProfile {
   tier: QualityPreset;
   isLow: boolean;
+  isSoftwareGl: boolean;
   antialias: boolean;
   shadowsEnabled: boolean;
   shadowMapSize: number;
@@ -10,6 +11,9 @@ export interface RenderQualityProfile {
   arScanMaxDim: number;
   enableDamping: boolean;
   enableShaderPrewarm: boolean;
+  useFenceSyncPacing: boolean;
+  instantTransitions: boolean;
+  maxFrameDt: number;
   crowdLodThreshold: number;
   batchBuildSize: number;
   getPixelRatio: (devicePixelRatio: number) => number;
@@ -17,6 +21,13 @@ export interface RenderQualityProfile {
   getHighLodBudget: (totalUnits: number) => number;
   getMedLodBudget: (totalUnits: number) => number;
   getShadowBudget: (totalUnits: number) => number;
+  getEmissiveUpdateInterval: (totalUnits: number, reducedMotion: boolean) => number;
+  getBuildingAnimInterval: (totalUnits: number, reducedMotion: boolean) => number;
+  getTransitionDuration: (
+    normalSec: number,
+    instantSec?: number,
+    reducedMotion?: boolean
+  ) => number;
 }
 
 let cachedSoftwareGl: boolean | null = null;
@@ -63,6 +74,7 @@ export function resolveRenderQualityProfile(
   return {
     tier,
     isLow,
+    isSoftwareGl,
     antialias: !isLow,
     shadowsEnabled: !isLow,
     shadowMapSize: isLow ? 0 : 1024,
@@ -70,18 +82,30 @@ export function resolveRenderQualityProfile(
     arScanMaxDim: isLow ? 480 : 640,
     enableDamping: !isLow,
     enableShaderPrewarm: !isLow,
-    crowdLodThreshold: isLow ? 12 : 18,
+    useFenceSyncPacing: isSoftwareGl,
+    instantTransitions: isSoftwareGl,
+    maxFrameDt: isSoftwareGl ? 0.12 : 0.05,
+    crowdLodThreshold: isLow ? 6 : 18,
     batchBuildSize: isLow ? 8 : 4,
     getPixelRatio: (devicePixelRatio: number) =>
       isLow ? 1 : Math.min(Math.max(1, devicePixelRatio || 1), 1.5),
     getMaxAnisotropy: (deviceMaxAnisotropy: number) =>
       isLow ? 1 : Math.min(Math.max(1, deviceMaxAnisotropy || 1), 4),
     getHighLodBudget: (totalUnits: number) =>
-      isLow ? 10 : totalUnits <= 34 ? 18 : 12,
+      isLow ? 6 : totalUnits <= 34 ? 18 : 12,
     getMedLodBudget: (totalUnits: number) =>
-      isLow ? 22 : totalUnits <= 34 ? 36 : 26,
+      isLow ? 16 : totalUnits <= 34 ? 36 : 26,
     getShadowBudget: (totalUnits: number) =>
       isLow ? 0 : totalUnits <= 34 ? 18 : 12,
+    getEmissiveUpdateInterval: (totalUnits: number, reducedMotion: boolean) =>
+      reducedMotion ? Infinity : isLow || totalUnits > 20 ? 0.05 : 0,
+    getBuildingAnimInterval: (totalUnits: number, reducedMotion: boolean) =>
+      reducedMotion ? Infinity : isLow || totalUnits > 24 ? 0.05 : 0,
+    getTransitionDuration: (
+      normalSec: number,
+      instantSec = 0.01,
+      reducedMotion = false
+    ) => (isSoftwareGl || reducedMotion ? instantSec : normalSec),
   };
 }
 

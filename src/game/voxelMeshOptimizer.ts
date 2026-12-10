@@ -36,7 +36,8 @@ export interface OptimizedVoxelWorldMeshes {
 }
 
 const _unitBoxFull = new THREE.BoxGeometry(1, 1, 1);
-const _unitBoxTop5 = (() => {
+
+export function createFiveFaceBoxGeometry(): THREE.BoxGeometry {
   const geo = new THREE.BoxGeometry(1, 1, 1);
   const index = geo.getIndex();
   const normal = geo.getAttribute('normal');
@@ -46,6 +47,7 @@ const _unitBoxTop5 = (() => {
       const a = index.getX(i);
       const b = index.getX(i + 1);
       const c = index.getX(i + 2);
+      // Drop the -Y bottom face (never visible from top-down camera)
       if (normal.getY(a) < -0.5 && normal.getY(b) < -0.5 && normal.getY(c) < -0.5) {
         continue;
       }
@@ -54,7 +56,9 @@ const _unitBoxTop5 = (() => {
     geo.setIndex(kept);
   }
   return geo;
-})();
+}
+
+const _unitBoxTop5 = createFiveFaceBoxGeometry();
 
 const SHARED_EMPTY_GEO = new THREE.BufferGeometry();
 const SHARED_EMPTY_MAT = new THREE.MeshBasicMaterial({ visible: false });

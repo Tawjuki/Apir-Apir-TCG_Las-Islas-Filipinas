@@ -43,7 +43,7 @@ import {
 } from '../game/equipment';
 import type { PlayerHandPoseId } from '../game/voxelPlayerHand';
 import { getVoxelCardStyle } from '../game/voxelCard';
-import { UI_ICONS } from '../game/uiIcons';
+import { CLASS_BADGE_ICONS, UI_ICONS } from '../game/uiIcons';
 import { HudNotebookPanel } from './HudNotebookPanel';
 import { UnitShowcaseCanvas } from './UnitShowcaseCanvas';
 import { useBattleCardPortraits } from './useBattleCardPortraits';
@@ -80,12 +80,6 @@ const HAND_POSE_ITEMS: readonly { id: PlayerHandPoseId; label: string; summary: 
 
 const MYTHIC_DISPLAY_HEIGHT = NORMAL_UNIT_HEIGHT * MYTHIC_HERO_SCALE_MULTIPLIER;
 
-const CLASS_BADGE_ICONS: Record<UnitClassId, string> = {
-  makers: UI_ICONS.crafting,
-  frontiers: UI_ICONS.shield,
-  weavers: UI_ICONS.talino,
-  fables: UI_ICONS.dahon,
-};
 
 export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
   const [filter, setFilter] = useState<ClassFilter>('all');
@@ -141,7 +135,7 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
     return visibleUnits.map((u) => u.id);
   }, [isHandTab, isEquipmentTab, isMythicsTab, visibleEquipment, visibleUnits]);
 
-  const portraitUrls = useBattleCardPortraits(portraitTargetIds);
+  const portraitUrls = useBattleCardPortraits(portraitTargetIds, settings.qualityPreset);
 
   useEffect(() => {
     if (

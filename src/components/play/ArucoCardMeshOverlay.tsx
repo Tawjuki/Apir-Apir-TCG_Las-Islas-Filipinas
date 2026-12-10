@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   mapVideoNormalizedQuadToViewportPx,
   type DetectedCardArucoMarker,
@@ -11,8 +10,8 @@ import {
   type PhygitalCardPoolEntry,
   type PlayerDeckConfig,
 } from '../../game/deck';
+import { resolveArucoCardBadgeMeta, toCssHex } from '../../game/battleCardMeta';
 import {
-  getEquipmentDefinition,
   isEquipmentCardId,
   type BattleCardId,
   type EquipmentCardId,
@@ -20,14 +19,18 @@ import {
 import type { PhygitalHandSlot, StagedScanPickup } from '../../game/laneBattle';
 import {
   createMythicUnitVisualAdapter,
-  getPlayableUnitMeta,
   isMythicHeroId,
   type MythicHeroId,
 } from '../../game/mythicHeroes';
-import { detectSoftwareGl, resolveRenderQualityProfile } from '../../game/qualityProfile';
+import { resolveRenderQuality } from '../../game/qualityProfile';
 import type { QualityPreset } from '../../game/types';
 import { createUnitModel, type UnitVisual } from '../../game/units';
 import { createEquipmentModel, type EquipmentVisual } from '../../game/voxelEquipment';
+import {
+  applyRoomEnvironment,
+  createConfiguredWebGLRenderer,
+  scheduleSoftwareGlAfterDraw,
+} from '../../game/webglHelpers';
 
 export interface ResolvedArucoMarkerCard {
   markerId: number;
@@ -37,16 +40,6 @@ export interface ResolvedArucoMarkerCard {
   categoryLabel: string;
   accentHex: number;
 }
-
-const CATEGORY_ACCENT_HEX: Readonly<Record<string, number>> = {
-  frontiers: 0x3cc896,
-  weavers: 0x6ba7ff,
-  fables: 0xd98aff,
-  makers: 0x52d681,
-  mythic: 0xffb347,
-  tool: 0xf4c45a,
-  food: 0xff8a65,
-};
 
 /**
  * Resolves a DICT_4X4_50 card ArUco marker ID (0..29 -> code '001'..'030') to its
@@ -108,34 +101,14 @@ export function resolveCardForArucoMarker(
 
   if (!cardId) return null;
 
-  if (isEquipmentCardId(cardId)) {
-    const def = getEquipmentDefinition(cardId);
-    return {
-      markerId,
-      code,
-      cardId,
-      name: def.name,
-      categoryLabel: def.category === 'tool' ? 'Tool' : 'Food',
-      accentHex: def.accentColorHex,
-    };
-  }
-
-  const meta = getPlayableUnitMeta(cardId);
+  const badge = resolveArucoCardBadgeMeta(cardId, poolCategory);
   return {
     markerId,
     code,
     cardId,
-    name: meta.name,
-    categoryLabel:
-      meta.isMythic
-        ? 'Mythic'
-        : meta.isMaker
-          ? 'Maker'
-          : meta.unitClass.charAt(0).toUpperCase() + meta.unitClass.slice(1),
-    accentHex:
-      CATEGORY_ACCENT_HEX[meta.cardClassKey] ??
-      CATEGORY_ACCENT_HEX[poolCategory ?? ''] ??
-      0x8beec8,
+    name: badge.name,
+    categoryLabel: badge.categoryLabel,
+    accentHex: badge.accentHex,
   };
 }
 
@@ -246,28 +219,22 @@ export const ArucoCardMeshOverlay: React.FC<ArucoCardMeshOverlayProps> = ({
     const container = containerRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareGl();
-    const qualityProfile = resolveRenderQualityProfile(qualityPreset, isSoftwareGl);
+    const qualityProfile = resolveRenderQuality(qualityPreset);
     let vpW = Math.max(240, container.clientWidth || window.innerWidth);
     let vpH = Math.max(180, container.clientHeight || window.innerHeight);
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: qualityProfile.antialias,
-        alpha: true,
-        powerPreference: 'high-performance',
-      });
-    } catch {
+    const renderer = createConfiguredWebGLRenderer({
+      qualityProfile,
+      alpha: true,
+      toneMappingExposure: 1.08,
+      size: { width: vpW, height: vpH },
+      clearColor: 0x000000,
+      clearAlpha: 0,
+    });
+    if (!renderer) {
       return;
     }
 
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(qualityProfile.getPixelRatio(window.devicePixelRatio || 1));
-    renderer.setSize(vpW, vpH);
-    renderer.setClearColor(0x000000, 0);
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -277,13 +244,7 @@ export const ArucoCardMeshOverlay: React.FC<ArucoCardMeshOverlayProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    const disposeEnv = applyRoomEnvironment(renderer, scene);
 
     const camera = new THREE.OrthographicCamera(
       -vpW * 0.5,
@@ -426,32 +387,10 @@ export const ArucoCardMeshOverlay: React.FC<ArucoCardMeshOverlayProps> = ({
 
     let disposed = false;
     let frameId = 0;
+    let startTimerId = 0;
+    let cancelAfterDraw: (() => void) | null = null;
     let lastTime = performance.now();
     let elapsed = 0;
-
-    function afterDraw(cb: () => void) {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
-      if (!sync) {
-        frameId = window.setTimeout(cb, 80);
-        return;
-      }
-      gl.flush();
-      const poll = () => {
-        if (disposed) {
-          gl.deleteSync(sync);
-          return;
-        }
-        const status = gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (status === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
-    }
 
     const drawLabelsOverlay = () => {
       const canvas = labelCanvasRef.current;
@@ -482,7 +421,7 @@ export const ArucoCardMeshOverlay: React.FC<ArucoCardMeshOverlayProps> = ({
           Math.min(vpH - 16, entry.screenY + Math.max(22, entry.markerPxSpan * 0.55) + 12)
         );
 
-        const hexStr = `#${entry.accentHex.toString(16).padStart(6, '0')}`;
+        const hexStr = toCssHex(entry.accentHex);
         ctx.fillStyle = 'rgba(12, 16, 24, 0.86)';
         ctx.strokeStyle = hexStr;
         ctx.lineWidth = 1.5;
@@ -500,8 +439,7 @@ export const ArucoCardMeshOverlay: React.FC<ArucoCardMeshOverlayProps> = ({
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
-      const maxDt = isSoftwareGl ? 0.12 : 0.05;
-      const rawDt = Math.min(maxDt, Math.max(0.001, (now - lastTime) / 1000));
+      const rawDt = Math.min(qualityProfile.maxFrameDt, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       const cfg = configRef.current;
       const dt = cfg.reducedMotion ? 0 : rawDt;
@@ -597,7 +535,8 @@ export const ArucoCardMeshOverlay: React.FC<ArucoCardMeshOverlayProps> = ({
       }
 
       if (activeEntries.size > 0) {
-        const damp = isSoftwareGl || cfg.reducedMotion ? 1 : 1 - Math.exp(-14 * rawDt);
+        const damp =
+          qualityProfile.instantTransitions || cfg.reducedMotion ? 1 : 1 - Math.exp(-14 * rawDt);
         const spinAngle = cfg.reducedMotion ? 0.35 : elapsed * 0.72;
 
         for (const entry of activeEntries.values()) {
@@ -631,15 +570,15 @@ export const ArucoCardMeshOverlay: React.FC<ArucoCardMeshOverlayProps> = ({
         needsClearRender = false;
       }
 
-      if (isSoftwareGl) {
-        afterDraw(tick);
+      if (qualityProfile.useFenceSyncPacing) {
+        cancelAfterDraw = scheduleSoftwareGlAfterDraw(renderer, () => !disposed, tick);
       } else {
         frameId = requestAnimationFrame(tick);
       }
     };
 
-    if (isSoftwareGl) {
-      frameId = window.setTimeout(tick, 16);
+    if (qualityProfile.useFenceSyncPacing) {
+      startTimerId = window.setTimeout(tick, 16);
     } else {
       frameId = requestAnimationFrame(tick);
     }
@@ -647,14 +586,15 @@ export const ArucoCardMeshOverlay: React.FC<ArucoCardMeshOverlayProps> = ({
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
+      clearTimeout(startTimerId);
+      cancelAfterDraw?.();
       resizeObserver.disconnect();
       for (const entry of activeEntries.values()) {
         disposeMeshEntry(entry);
       }
       activeEntries.clear();
       ringGeo.dispose();
-      envTarget.dispose();
+      disposeEnv();
       renderer.dispose();
     };
   }, [markersRef, videoRef, qualityPreset]);

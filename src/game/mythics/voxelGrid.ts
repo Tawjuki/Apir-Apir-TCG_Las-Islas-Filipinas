@@ -1139,148 +1139,159 @@ export class VoxelSculptGrid {
       for (let p = 0; p < parts.length; p++) list.push(parts[p]);
     }
 
-    const buildBucket = (
-      quads: readonly SubdividedQuad[],
-      isEmissive: boolean
-    ): THREE.BufferGeometry | null => {
-      if (quads.length === 0) return null;
-      const totalVerts = quads.length * 4;
-      const totalIndices = quads.length * 6;
-      const positions = new Float32Array(totalVerts * 3);
-      const normals = new Float32Array(totalVerts * 3);
-      const colors = new Float32Array(totalVerts * 3);
-      const uvs = new Float32Array(totalVerts * 2);
-      const finishes = isEmissive ? null : new Float32Array(totalVerts * 3);
-      const indices =
-        totalVerts > 65535 ? new Uint32Array(totalIndices) : new Uint16Array(totalIndices);
-      const uvWorldScale = 1.45;
-
-      for (let q = 0; q < quads.length; q++) {
-        const quad = quads[q];
-        const face = GRID_FACES[quad.faceIdx];
-        const [nx, ny, nz] = face.normal;
-        const [ux, uy, uz] = face.uAxis;
-        const [vx, vy, vz] = face.vAxis;
-
-        _tmpColor.setHex(quad.color);
-        const aoStep = isEmissive ? 0.025 : quad.finish === 'fin' ? 0.075 : 0.115;
-        const faceTone = isEmissive
-          ? 1.0
-          : ny > 0.5
-            ? 1.05
-            : ny < -0.5
-              ? 0.84
-              : nz > 0.5
-                ? 1.01
-                : nz < -0.5
-                  ? 0.92
-                  : 0.96;
-
-        let finMetal = 0.03;
-        let finRoughScale = 1.0;
-        let finAlbedoMix = 0.8;
-        if (finishes) {
-          if (quad.finish === 'brass') {
-            finMetal = 0.84;
-            finRoughScale = 0.26;
-            finAlbedoMix = 0.0;
-          } else if (quad.finish === 'fin') {
-            finMetal = 0.03;
-            finRoughScale = 0.82;
-            finAlbedoMix = 0.55;
-          } else {
-            finMetal = 0.04;
-            finRoughScale = 0.94;
-            finAlbedoMix = 0.8;
-          }
-        }
-
-        const nWorld = (quad.sliceCoord + 0.5 * (nx + ny + nz)) * cellSize;
-        const uMin = (quad.u0 - 0.5) * cellSize;
-        const uMax = (quad.u0 + quad.w - 0.5) * cellSize;
-        const vMin = (quad.v0 - 0.5) * cellSize;
-        const vMax = (quad.v0 + quad.h - 0.5) * cellSize;
-
-        const aos = [quad.ao0, quad.ao1, quad.ao2, quad.ao3];
-        const vOffset = q * 4;
-        for (let c = 0; c < 4; c++) {
-          const dst = (vOffset + c) * 3;
-          const corner = face.corners[c];
-          const uCoord = corner[3] < 0 ? uMin : uMax;
-          const vCoord = corner[4] < 0 ? vMin : vMax;
-
-          const wx = nx !== 0 ? nWorld : ux * uCoord + vx * vCoord;
-          const wy = ny !== 0 ? nWorld : uy * uCoord + vy * vCoord;
-          const wz = nz !== 0 ? nWorld : uz * uCoord + vz * vCoord;
-          positions[dst] = wx;
-          positions[dst + 1] = wy;
-          positions[dst + 2] = wz;
-
-          normals[dst] = nx;
-          normals[dst + 1] = ny;
-          normals[dst + 2] = nz;
-
-          const aoFactor = 1.0 - aos[c] * aoStep;
-          const shade = Math.min(1.08, faceTone * aoFactor);
-          colors[dst] = Math.min(1, _tmpColor.r * shade);
-          colors[dst + 1] = Math.min(1, _tmpColor.g * shade);
-          colors[dst + 2] = Math.min(1, _tmpColor.b * shade);
-
-          if (finishes) {
-            finishes[dst] = finMetal;
-            finishes[dst + 1] = finRoughScale;
-            finishes[dst + 2] = finAlbedoMix;
-          }
-
-          const uvDst = (vOffset + c) * 2;
-          if (Math.abs(nx) > 0.5) {
-            uvs[uvDst] = wz * uvWorldScale;
-            uvs[uvDst + 1] = wy * uvWorldScale;
-          } else if (Math.abs(ny) > 0.5) {
-            uvs[uvDst] = wx * uvWorldScale;
-            uvs[uvDst + 1] = wz * uvWorldScale;
-          } else {
-            uvs[uvDst] = wx * uvWorldScale;
-            uvs[uvDst + 1] = wy * uvWorldScale;
-          }
-        }
-
-        const iOffset = q * 6;
-        if (quad.ao0 + quad.ao2 > quad.ao1 + quad.ao3) {
-          indices[iOffset] = vOffset + 1;
-          indices[iOffset + 1] = vOffset + 2;
-          indices[iOffset + 2] = vOffset + 3;
-          indices[iOffset + 3] = vOffset + 1;
-          indices[iOffset + 4] = vOffset + 3;
-          indices[iOffset + 5] = vOffset;
-        } else {
-          indices[iOffset] = vOffset;
-          indices[iOffset + 1] = vOffset + 1;
-          indices[iOffset + 2] = vOffset + 2;
-          indices[iOffset + 3] = vOffset;
-          indices[iOffset + 4] = vOffset + 2;
-          indices[iOffset + 5] = vOffset + 3;
-        }
-      }
-
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-      if (finishes) {
-        geo.setAttribute('aFinish', new THREE.BufferAttribute(finishes, 3));
-      }
-      geo.setIndex(new THREE.BufferAttribute(indices, 1));
-      geo.computeBoundingBox();
-      geo.computeBoundingSphere();
-      return geo;
-    };
-
     return {
-      pbr: buildBucket(pbrQuads, false),
-      emissive: buildBucket(emissiveQuads, true),
+      pbr: this.buildFinishBucket(pbrQuads, cellSize, 1.45, false, false),
+      emissive: this.buildFinishBucket(emissiveQuads, cellSize, 1.45, true, false),
     };
+  }
+
+  private buildFinishBucket(
+    quads: ReadonlyArray<{
+      faceIdx: number;
+      sliceCoord: number;
+      u0: number;
+      v0: number;
+      w: number;
+      h: number;
+      color: number;
+      finish: MythicFinish;
+      ao0: number;
+      ao1: number;
+      ao2: number;
+      ao3: number;
+    }>,
+    cellSize: number,
+    uvWorldScale: number,
+    isEmissive: boolean,
+    useMythicFinishes: boolean
+  ): THREE.BufferGeometry | null {
+    if (quads.length === 0) return null;
+    const totalVerts = quads.length * 4;
+    const totalIndices = quads.length * 6;
+    const positions = new Float32Array(totalVerts * 3);
+    const normals = new Float32Array(totalVerts * 3);
+    const colors = new Float32Array(totalVerts * 3);
+    const uvs = new Float32Array(totalVerts * 2);
+    const finishes = isEmissive ? null : new Float32Array(totalVerts * 3);
+    const indices =
+      totalVerts > 65535 ? new Uint32Array(totalIndices) : new Uint16Array(totalIndices);
+
+    for (let q = 0; q < quads.length; q++) {
+      const quad = quads[q];
+      const face = GRID_FACES[quad.faceIdx];
+      const [nx, ny, nz] = face.normal;
+      const [ux, uy, uz] = face.uAxis;
+      const [vx, vy, vz] = face.vAxis;
+
+      _tmpColor.setHex(quad.color);
+      const aoStep = isEmissive ? 0.025 : quad.finish === 'fin' ? 0.075 : 0.115;
+      const faceTone = isEmissive
+        ? 1.0
+        : ny > 0.5
+          ? 1.05
+          : ny < -0.5
+            ? 0.84
+            : nz > 0.5
+              ? 1.01
+              : nz < -0.5
+                ? 0.92
+                : 0.96;
+
+      let finMetal = useMythicFinishes ? 0.14 : 0.04;
+      let finRough = useMythicFinishes ? 0.62 : 0.94;
+      let finAlbedoMix = useMythicFinishes ? 0.4 : 0.8;
+      if (finishes) {
+        if (quad.finish === 'brass') {
+          finMetal = useMythicFinishes ? 0.82 : 0.84;
+          finRough = useMythicFinishes ? 0.24 : 0.26;
+          finAlbedoMix = 0.0;
+        } else if (quad.finish === 'fin') {
+          finMetal = useMythicFinishes ? 0.06 : 0.03;
+          finRough = useMythicFinishes ? 0.72 : 0.82;
+          finAlbedoMix = useMythicFinishes ? 0.34 : 0.55;
+        }
+      }
+
+      const nWorld = (quad.sliceCoord + 0.5 * (nx + ny + nz)) * cellSize;
+      const uMin = (quad.u0 - 0.5) * cellSize;
+      const uMax = (quad.u0 + quad.w - 0.5) * cellSize;
+      const vMin = (quad.v0 - 0.5) * cellSize;
+      const vMax = (quad.v0 + quad.h - 0.5) * cellSize;
+
+      const aos = [quad.ao0, quad.ao1, quad.ao2, quad.ao3];
+      const vOffset = q * 4;
+      for (let c = 0; c < 4; c++) {
+        const dst = (vOffset + c) * 3;
+        const corner = face.corners[c];
+        const uCoord = corner[3] < 0 ? uMin : uMax;
+        const vCoord = corner[4] < 0 ? vMin : vMax;
+
+        const wx = nx !== 0 ? nWorld : ux * uCoord + vx * vCoord;
+        const wy = ny !== 0 ? nWorld : uy * uCoord + vy * vCoord;
+        const wz = nz !== 0 ? nWorld : uz * uCoord + vz * vCoord;
+        positions[dst] = wx;
+        positions[dst + 1] = wy;
+        positions[dst + 2] = wz;
+
+        normals[dst] = nx;
+        normals[dst + 1] = ny;
+        normals[dst + 2] = nz;
+
+        const aoFactor = 1.0 - aos[c] * aoStep;
+        const shade = Math.min(1.08, faceTone * aoFactor);
+        colors[dst] = Math.min(1, _tmpColor.r * shade);
+        colors[dst + 1] = Math.min(1, _tmpColor.g * shade);
+        colors[dst + 2] = Math.min(1, _tmpColor.b * shade);
+
+        if (finishes) {
+          finishes[dst] = finMetal;
+          finishes[dst + 1] = finRough;
+          finishes[dst + 2] = finAlbedoMix;
+        }
+
+        const uvDst = (vOffset + c) * 2;
+        if (Math.abs(nx) > 0.5) {
+          uvs[uvDst] = wz * uvWorldScale;
+          uvs[uvDst + 1] = wy * uvWorldScale;
+        } else if (Math.abs(ny) > 0.5) {
+          uvs[uvDst] = wx * uvWorldScale;
+          uvs[uvDst + 1] = wz * uvWorldScale;
+        } else {
+          uvs[uvDst] = wx * uvWorldScale;
+          uvs[uvDst + 1] = wy * uvWorldScale;
+        }
+      }
+
+      const iOffset = q * 6;
+      if (quad.ao0 + quad.ao2 > quad.ao1 + quad.ao3) {
+        indices[iOffset] = vOffset + 1;
+        indices[iOffset + 1] = vOffset + 2;
+        indices[iOffset + 2] = vOffset + 3;
+        indices[iOffset + 3] = vOffset + 1;
+        indices[iOffset + 4] = vOffset + 3;
+        indices[iOffset + 5] = vOffset;
+      } else {
+        indices[iOffset] = vOffset;
+        indices[iOffset + 1] = vOffset + 1;
+        indices[iOffset + 2] = vOffset + 2;
+        indices[iOffset + 3] = vOffset;
+        indices[iOffset + 4] = vOffset + 2;
+        indices[iOffset + 5] = vOffset + 3;
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    if (finishes) {
+      geo.setAttribute('aFinish', new THREE.BufferAttribute(finishes, 3));
+    }
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    return geo;
   }
 
   /**
@@ -1302,143 +1313,9 @@ export class VoxelSculptGrid {
       else pbrQuads.push(q);
     }
 
-    const buildBucket = (
-      quads: typeof mergedQuads,
-      isEmissive: boolean
-    ): THREE.BufferGeometry | null => {
-      if (quads.length === 0) return null;
-      const totalVerts = quads.length * 4;
-      const totalIndices = quads.length * 6;
-      const positions = new Float32Array(totalVerts * 3);
-      const normals = new Float32Array(totalVerts * 3);
-      const colors = new Float32Array(totalVerts * 3);
-      const uvs = new Float32Array(totalVerts * 2);
-      const finishes = isEmissive ? null : new Float32Array(totalVerts * 3);
-      const indices =
-        totalVerts > 65535 ? new Uint32Array(totalIndices) : new Uint16Array(totalIndices);
-      const uvWorldScale = 0.48;
-
-      for (let q = 0; q < quads.length; q++) {
-        const quad = quads[q];
-        const face = GRID_FACES[quad.faceIdx];
-        const [nx, ny, nz] = face.normal;
-        const [ux, uy, uz] = face.uAxis;
-        const [vx, vy, vz] = face.vAxis;
-
-        _tmpColor.setHex(quad.color);
-        const aoStep = isEmissive ? 0.025 : quad.finish === 'fin' ? 0.075 : 0.115;
-        const faceTone = isEmissive
-          ? 1.0
-          : ny > 0.5
-            ? 1.05
-            : ny < -0.5
-              ? 0.84
-              : nz > 0.5
-                ? 1.01
-                : nz < -0.5
-                  ? 0.92
-                  : 0.96;
-
-        let finMetal = 0.14;
-        let finRough = 0.62;
-        let finAlbedoMix = 0.4;
-        if (finishes) {
-          if (quad.finish === 'brass') {
-            finMetal = 0.82;
-            finRough = 0.24;
-            finAlbedoMix = 0.0;
-          } else if (quad.finish === 'fin') {
-            finMetal = 0.06;
-            finRough = 0.72;
-            finAlbedoMix = 0.34;
-          }
-        }
-
-        const nWorld = (quad.sliceCoord + 0.5 * (nx + ny + nz)) * cellSize;
-        const uMin = (quad.u0 - 0.5) * cellSize;
-        const uMax = (quad.u0 + quad.w - 0.5) * cellSize;
-        const vMin = (quad.v0 - 0.5) * cellSize;
-        const vMax = (quad.v0 + quad.h - 0.5) * cellSize;
-
-        const aos = [quad.ao0, quad.ao1, quad.ao2, quad.ao3];
-        const vOffset = q * 4;
-        for (let c = 0; c < 4; c++) {
-          const dst = (vOffset + c) * 3;
-          const corner = face.corners[c];
-          const uCoord = corner[3] < 0 ? uMin : uMax;
-          const vCoord = corner[4] < 0 ? vMin : vMax;
-
-          const wx = nx !== 0 ? nWorld : ux * uCoord + vx * vCoord;
-          const wy = ny !== 0 ? nWorld : uy * uCoord + vy * vCoord;
-          const wz = nz !== 0 ? nWorld : uz * uCoord + vz * vCoord;
-          positions[dst] = wx;
-          positions[dst + 1] = wy;
-          positions[dst + 2] = wz;
-
-          normals[dst] = nx;
-          normals[dst + 1] = ny;
-          normals[dst + 2] = nz;
-
-          const aoFactor = 1.0 - aos[c] * aoStep;
-          const shade = Math.min(1.08, faceTone * aoFactor);
-          colors[dst] = Math.min(1, _tmpColor.r * shade);
-          colors[dst + 1] = Math.min(1, _tmpColor.g * shade);
-          colors[dst + 2] = Math.min(1, _tmpColor.b * shade);
-
-          if (finishes) {
-            finishes[dst] = finMetal;
-            finishes[dst + 1] = finRough;
-            finishes[dst + 2] = finAlbedoMix;
-          }
-
-          const uvDst = (vOffset + c) * 2;
-          if (Math.abs(nx) > 0.5) {
-            uvs[uvDst] = wz * uvWorldScale;
-            uvs[uvDst + 1] = wy * uvWorldScale;
-          } else if (Math.abs(ny) > 0.5) {
-            uvs[uvDst] = wx * uvWorldScale;
-            uvs[uvDst + 1] = wz * uvWorldScale;
-          } else {
-            uvs[uvDst] = wx * uvWorldScale;
-            uvs[uvDst + 1] = wy * uvWorldScale;
-          }
-        }
-
-        const iOffset = q * 6;
-        if (quad.ao0 + quad.ao2 > quad.ao1 + quad.ao3) {
-          indices[iOffset] = vOffset + 1;
-          indices[iOffset + 1] = vOffset + 2;
-          indices[iOffset + 2] = vOffset + 3;
-          indices[iOffset + 3] = vOffset + 1;
-          indices[iOffset + 4] = vOffset + 3;
-          indices[iOffset + 5] = vOffset;
-        } else {
-          indices[iOffset] = vOffset;
-          indices[iOffset + 1] = vOffset + 1;
-          indices[iOffset + 2] = vOffset + 2;
-          indices[iOffset + 3] = vOffset;
-          indices[iOffset + 4] = vOffset + 2;
-          indices[iOffset + 5] = vOffset + 3;
-        }
-      }
-
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-      if (finishes) {
-        geo.setAttribute('aFinish', new THREE.BufferAttribute(finishes, 3));
-      }
-      geo.setIndex(new THREE.BufferAttribute(indices, 1));
-      geo.computeBoundingBox();
-      geo.computeBoundingSphere();
-      return geo;
-    };
-
     return {
-      pbr: buildBucket(pbrQuads, false),
-      emissive: buildBucket(emissiveQuads, true),
+      pbr: this.buildFinishBucket(pbrQuads, cellSize, 0.48, false, true),
+      emissive: this.buildFinishBucket(emissiveQuads, cellSize, 0.48, true, true),
     };
   }
 }

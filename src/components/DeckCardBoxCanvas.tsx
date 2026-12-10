@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   CARD_BOX_LOCAL_X,
   CARD_BOX_LOCAL_Z,
@@ -8,9 +7,14 @@ import {
   type CardBox3DHandle,
 } from '../game/cardBox3d';
 import type { BattleCardId } from '../game/equipment';
-import { detectSoftwareGl, resolveRenderQualityProfile } from '../game/qualityProfile';
+import { resolveRenderQuality } from '../game/qualityProfile';
 import type { QualityPreset } from '../game/types';
 import { UI_ICONS } from '../game/uiIcons';
+import {
+  applyRoomEnvironment,
+  createConfiguredWebGLRenderer,
+  scheduleSoftwareGlAfterDraw,
+} from '../game/webglHelpers';
 
 interface DeckCardBoxCanvasProps {
   cardIds: readonly BattleCardId[];
@@ -48,29 +52,23 @@ export const DeckCardBoxCanvas: React.FC<DeckCardBoxCanvasProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareGl();
-    const qualityProfile = resolveRenderQualityProfile(qualityPreset, isSoftwareGl);
+    const qualityProfile = resolveRenderQuality(qualityPreset);
     const width = Math.max(120, container.clientWidth || 160);
     const height = Math.max(100, container.clientHeight || 128);
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: qualityProfile.antialias,
-        alpha: true,
-        powerPreference: 'high-performance',
-      });
-    } catch {
+    const renderer = createConfiguredWebGLRenderer({
+      qualityProfile,
+      alpha: true,
+      toneMappingExposure: 1.05,
+      size: { width, height },
+      clearColor: 0x000000,
+      clearAlpha: 0,
+    });
+    if (!renderer) {
       setContextLost(true);
       return;
     }
 
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
-    renderer.setPixelRatio(qualityProfile.getPixelRatio(window.devicePixelRatio || 1));
-    renderer.setSize(width, height);
-    renderer.setClearColor(0x000000, 0);
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -85,12 +83,7 @@ export const DeckCardBoxCanvas: React.FC<DeckCardBoxCanvasProps> = ({
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
 
     const scene = new THREE.Scene();
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    const disposeEnv = applyRoomEnvironment(renderer, scene);
 
     const hemi = new THREE.HemisphereLight(0xfff1d6, 0x3b2416, 0.95);
     scene.add(hemi);
@@ -110,7 +103,7 @@ export const DeckCardBoxCanvas: React.FC<DeckCardBoxCanvasProps> = ({
     // Center the table-mounted Card Box at origin for standalone showcase framing
     const centerPivot = new THREE.Group();
     const maxAniso = qualityProfile.getMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
-    const box = createCardBox3D(!qualityProfile.isLow, false, maxAniso);
+    const box = createCardBox3D(qualityProfile.shadowsEnabled, false, maxAniso);
     box.group.position.set(-CARD_BOX_LOCAL_X, 20.7, -CARD_BOX_LOCAL_Z);
     const mountObj = box.group.getObjectByName('CardBoxTableMount');
     if (mountObj) {
@@ -135,14 +128,14 @@ export const DeckCardBoxCanvas: React.FC<DeckCardBoxCanvasProps> = ({
 
     let disposed = false;
     let rafId = 0;
-    let timerId = 0;
+    let cancelAfterDraw: (() => void) | null = null;
     let lastTime = performance.now();
     let elapsed = 0;
 
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
-      const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const rawDt = Math.min(qualityProfile.maxFrameDt, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       const dt = reducedMotionRef.current ? 0 : rawDt;
       elapsed += dt;
@@ -155,14 +148,16 @@ export const DeckCardBoxCanvas: React.FC<DeckCardBoxCanvasProps> = ({
       box.update(elapsed, hoveredRef.current, cardIds.length > 0, dt);
       renderer.render(scene, camera);
 
-      if (isSoftwareGl) {
-        timerId = window.setTimeout(tick, 90);
+      if (qualityProfile.useFenceSyncPacing) {
+        cancelAfterDraw = scheduleSoftwareGlAfterDraw(renderer, () => !disposed, tick, {
+          idleDelayMs: 90,
+        });
       } else {
         rafId = window.requestAnimationFrame(tick);
       }
     };
 
-    if (isSoftwareGl) {
+    if (qualityProfile.useFenceSyncPacing) {
       tick();
     } else {
       rafId = window.requestAnimationFrame(tick);
@@ -171,12 +166,12 @@ export const DeckCardBoxCanvas: React.FC<DeckCardBoxCanvasProps> = ({
     return () => {
       disposed = true;
       window.cancelAnimationFrame(rafId);
-      window.clearTimeout(timerId);
+      cancelAfterDraw?.();
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       box.dispose();
       boxRef.current = null;
-      envTarget.dispose();
+      disposeEnv();
       renderer.dispose();
     };
   }, [qualityPreset]);

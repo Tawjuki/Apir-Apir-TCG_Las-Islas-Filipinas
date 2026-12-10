@@ -2,84 +2,16 @@ import React from 'react';
 import { Hand, Move, X } from 'lucide-react';
 import { playClickSfx } from '../../game/audio';
 import {
-  getEquipmentDefinition,
-  isEquipmentCardId,
-  type BattleCardId,
-  type EquipmentCardId,
-} from '../../game/equipment';
+  resolveRealDigitalCardMeta,
+  type ResolvedDigitalCardMeta,
+} from '../../game/battleCardMeta';
+import type { BattleCardId } from '../../game/equipment';
 import type { PhygitalHandSlot, StagedScanPickup } from '../../game/laneBattle';
 import type { CardSlotScannerState } from '../../game/phygitalScanCore';
 import type { GameSettings } from '../../game/types';
 import { UI_ICONS } from '../../game/uiIcons';
-import { getUnitTacticalProfile, type SelectablePlayUnitId } from '../../game/unitTacticalCodex';
 
-export interface ResolvedDigitalCardMeta {
-  id: BattleCardId;
-  name: string;
-  subtitle: string;
-  categoryLabel: string;
-  subCategoryLabel: string;
-  accentHex: string;
-  isEquipment: boolean;
-  stats: readonly { label: string; value: string }[];
-  abilityName: string;
-  abilitySummary: string;
-}
-
-function toCssHex(numHex: number): string {
-  return `#${numHex.toString(16).padStart(6, '0')}`;
-}
-
-export function resolveRealDigitalCardMeta(cardId: BattleCardId): ResolvedDigitalCardMeta {
-  if (isEquipmentCardId(cardId)) {
-    const eq = getEquipmentDefinition(cardId as EquipmentCardId);
-    return {
-      id: cardId,
-      name: eq.name,
-      subtitle: eq.subtitle,
-      categoryLabel: eq.category === 'food' ? 'Food' : 'Tool',
-      subCategoryLabel: eq.compatibilityLabel,
-      accentHex: eq.accentHex,
-      isEquipment: true,
-      stats: [
-        { label: 'Type', value: eq.category === 'food' ? 'Food' : 'Tool' },
-        { label: 'Tier', value: eq.rarity },
-        { label: 'Fit', value: eq.compatibilityLabel },
-      ],
-      abilityName: eq.tag,
-      abilitySummary: eq.effectLine,
-    };
-  }
-
-  const profile = getUnitTacticalProfile(cardId as SelectablePlayUnitId);
-  const categoryLabel =
-    profile.kind === 'mythic' ? 'Mythical' : profile.isNoncombatant ? 'Maker' : 'Unit';
-  const primaryAbility =
-    profile.abilities.find((a) => a.kind === 'Mythic' || a.kind === 'Active') ??
-    profile.abilities[0];
-
-  return {
-    id: cardId,
-    name: profile.name,
-    subtitle: profile.subtitle,
-    categoryLabel,
-    subCategoryLabel: `${profile.classLabel} · ${profile.roleTag}`,
-    accentHex: toCssHex(profile.accentHex),
-    isEquipment: false,
-    stats: [
-      { label: 'HP', value: String(profile.stats.hp) },
-      { label: 'ATK', value: String(profile.stats.attack) },
-      { label: 'DEF', value: String(profile.stats.defense) },
-      { label: 'SPD', value: profile.stats.speed.toFixed(1) },
-    ],
-    abilityName: profile.building
-      ? `${profile.building.name} · ${profile.building.passiveName}`
-      : (primaryAbility?.name ?? profile.weapon),
-    abilitySummary: profile.building
-      ? profile.building.primaryFunction
-      : (primaryAbility?.summary ?? profile.subtitle),
-  };
-}
+export { resolveRealDigitalCardMeta, type ResolvedDigitalCardMeta };
 
 export interface PhygitalCardStagingDockProps {
   pickups: readonly StagedScanPickup[];

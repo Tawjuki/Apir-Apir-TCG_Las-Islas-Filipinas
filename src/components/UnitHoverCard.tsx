@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { toCssHex } from '../game/battleCardMeta';
 import { getEquipmentDefinition, type EquipmentCardId } from '../game/equipment';
 import { UI_ICONS } from '../game/uiIcons';
 import type { UnitTacticalProfile } from '../game/unitTacticalCodex';
@@ -18,9 +19,6 @@ interface UnitHoverCardProps {
 const CARD_WIDTH = 360;
 const CARD_ESTIMATED_HEIGHT = 470;
 
-function formatAccentHex(hex: number): string {
-  return `#${hex.toString(16).padStart(6, '0')}`;
-}
 
 export const UnitHoverCard: React.FC<UnitHoverCardProps> = ({
   profile,
@@ -45,7 +43,7 @@ export const UnitHoverCard: React.FC<UnitHoverCardProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const accentColor = formatAccentHex(profile.accentHex);
+  const accentColor = toCssHex(profile.accentHex);
   const isMythic = profile.kind === 'mythic';
   const isPdfCombatUnit =
     profile.unitClass === 'frontiers' ||

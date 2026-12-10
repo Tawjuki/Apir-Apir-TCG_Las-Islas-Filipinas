@@ -23,7 +23,6 @@ import {
   getPlayableAttackPattern,
   getPlayableUnitMeta,
   isMythicHeroId,
-  MYTHIC_HERO_DEFINITIONS,
   type MythicHeroId,
   type PlayableCardClassKey,
   type PlayableUnitId,
@@ -31,26 +30,61 @@ import {
 import { getUnitTacticalProfile } from './unitTacticalCodex';
 import { BUILDING_DEFINITIONS, type BuildingId } from './voxelBuildings';
 import {
-  BRIDGE_HALF_SPAN_X,
-  BRIDGE_HALF_WIDTH_Z,
   BRIDGE_LANE_CENTERS_Z,
-  DEPLOYMENT_GROUND_Y,
   PLAYER_DEPLOYMENT_ZONE,
   PLAYER_ISLAND_COUNT,
-  WEST_ISLAND_THEMES,
-  getRiverCenterX,
-  isIslandTile,
   type IslandSlotIndex,
 } from './voxelWorld';
 import {
   computeBuffModifiers,
   createDefaultBuffModifiers,
-  getRoguelikeBuffDefinition,
   rollEnemyRoguelikeBuff,
   type ComputedBuffModifiers,
   type RoguelikeBuffDefinition,
   type RoguelikeBuffId,
 } from './roguelikeBuffs';
+import {
+  BRIDGE_APPROACH_X,
+  BRIDGE_CROSS_HALF_X,
+  BRIDGE_SAFE_HALF_Z,
+  ZONE_CENTER_X,
+  clampToDeploymentSafeBounds,
+  constrainToDryGroundOrBridge,
+  getBattleLaneGroundY,
+  getBridgeDeckZ,
+  getTargetBridgeLaneZ,
+  isOnAnyBridgeDeck,
+  isUnitInRiverWater,
+} from './laneBattleGeometry';
+import {
+  DEFAULT_SQUAD_FORMATION,
+  DROP_ZONE_SECTION_COUNT,
+  DROP_ZONE_SLOTS_PER_SECTION,
+  DROP_ZONE_TOTAL_SLOTS,
+  SQUAD_FORMATION_OPTIONS,
+  applyBalancedFormationToUnitList,
+  getBalancedArmyFormationTargets,
+  getFormationSlotCoordinates,
+  previewFormationSpawnPads,
+  type FormationMoveRecord,
+  type FormationPreviewPad,
+  type SquadFormationId,
+  type SquadFormationOption,
+} from './laneBattleFormation';
+import {
+  buildLaneBattleHudSnapshot,
+  getBuiltSlotCount,
+  getTotalBuiltSlotCount,
+  type ActiveRoguelikeBuffEntry,
+  type BattleTurnPhase,
+  type BattleUnitHudProfile,
+  type CardDropZoneSlot,
+  type DeployedMythicHudState,
+  type LaneBattleHudSnapshot,
+  type PhygitalHandSlot,
+  type PlayerIslandSummary,
+  type StagedScanPickup,
+} from './laneBattleHud';
 import {
   activateMythicActiveSkill,
   applyDamageToUnit,
@@ -123,6 +157,40 @@ export {
   type UnitCombatState,
 } from './skills';
 
+export {
+  isOnAnyBridgeDeck,
+  isUnitInRiverWater,
+  getBattleLaneGroundY,
+} from './laneBattleGeometry';
+export {
+  DEFAULT_SQUAD_FORMATION,
+  DROP_ZONE_SECTION_COUNT,
+  DROP_ZONE_SLOTS_PER_SECTION,
+  DROP_ZONE_TOTAL_SLOTS,
+  SQUAD_FORMATION_OPTIONS,
+  applyBalancedFormationToUnitList,
+  getBalancedArmyFormationTargets,
+  getFormationSlotCoordinates,
+  previewFormationSpawnPads,
+  type FormationMoveRecord,
+  type FormationPreviewPad,
+  type SquadFormationId,
+  type SquadFormationOption,
+} from './laneBattleFormation';
+export {
+  getBuiltSlotCount,
+  getTotalBuiltSlotCount,
+  type ActiveRoguelikeBuffEntry,
+  type BattleTurnPhase,
+  type BattleUnitHudProfile,
+  type CardDropZoneSlot,
+  type DeployedMythicHudState,
+  type LaneBattleHudSnapshot,
+  type PhygitalHandSlot,
+  type PlayerIslandSummary,
+  type StagedScanPickup,
+} from './laneBattleHud';
+
 export const BATTLE_DECK_SIZE = 8;
 export const BATTLE_HAND_SIZE = 5;
 export const STARTING_CARD_BOX_COUNT = BATTLE_DECK_SIZE - BATTLE_HAND_SIZE;
@@ -139,9 +207,6 @@ export const AI_PREP_DURATION_SEC = 1.8;
 export const KEEP_BREACH_SETTLE_SEC = 1.1;
 export const BUFF_DRAFT_DURATION_SEC = 10;
 export const SHOP_SLOT_COUNT = 6;
-export const DROP_ZONE_SECTION_COUNT = 4;
-export const DROP_ZONE_SLOTS_PER_SECTION = 4;
-export const DROP_ZONE_TOTAL_SLOTS = DROP_ZONE_SECTION_COUNT * DROP_ZONE_SLOTS_PER_SECTION;
 export const MAX_COMBAT_UNITS_DEPLOYED = 4;
 export const MAX_UNITS_PER_COMBAT_TYPE = 2;
 export const MAX_MYTHIC_UNITS_DEPLOYED = 3;
@@ -165,33 +230,6 @@ export const PLAYER_MAP_SPAWN_POINTS: readonly MapSpawnPoint[] = [
   { index: 2, label: 'Bastion North', x: -52.1, z: -6.3 },
   { index: 3, label: 'Bastion South', x: -52.1, z: 6.3 },
 ];
-
-export type BattleTurnPhase = 'player_prep' | 'ai_prep' | 'battle' | 'finished';
-
-export type SquadFormationId =
-  | 'three_front_one_back'
-  | 'one_front_three_back'
-  | 'two_front_two_back'
-  | 'horizontal_line'
-  | 'vertical_line'
-  | 'diamond';
-
-export interface SquadFormationOption {
-  id: SquadFormationId;
-  shortLabel: string;
-  label: string;
-}
-
-export const SQUAD_FORMATION_OPTIONS: readonly SquadFormationOption[] = [
-  { id: 'three_front_one_back', shortLabel: '3-1', label: '3 Front / 1 Back' },
-  { id: 'one_front_three_back', shortLabel: '1-3', label: '1 Front / 3 Back' },
-  { id: 'two_front_two_back', shortLabel: '2-2', label: '2 Front / 2 Back' },
-  { id: 'horizontal_line', shortLabel: 'H-Line', label: 'Horizontal Line' },
-  { id: 'vertical_line', shortLabel: 'V-Line', label: 'Vertical Line' },
-  { id: 'diamond', shortLabel: 'Diamond', label: 'Diamond Formation' },
-];
-
-export const DEFAULT_SQUAD_FORMATION: SquadFormationId = 'two_front_two_back';
 
 export const DEFAULT_BATTLE_DECK: readonly UnitId[] = [
   'magsasaka',
@@ -223,33 +261,6 @@ export function parseNumericRange(rangeStr: string): number {
   return Math.max(2.1, raw + 0.5);
 }
 
-const BRIDGE_CROSS_HALF_X = BRIDGE_HALF_SPAN_X + 0.9;
-const BRIDGE_APPROACH_X = BRIDGE_HALF_SPAN_X + 2.2;
-const BRIDGE_SAFE_HALF_Z = BRIDGE_HALF_WIDTH_Z - 0.45;
-const RIVER_NO_WALK_HALF_X = BRIDGE_HALF_SPAN_X + 0.35;
-
-export function isOnAnyBridgeDeck(x: number, z: number): boolean {
-  if (Math.abs(x) > BRIDGE_CROSS_HALF_X) return false;
-  return BRIDGE_LANE_CENTERS_Z.some((bz) => Math.abs(z - bz) <= BRIDGE_SAFE_HALF_Z + 0.25);
-}
-
-export function isUnitInRiverWater(x: number, z: number): boolean {
-  return !isIslandTile(Math.round(x), Math.round(z)) && !isOnAnyBridgeDeck(x, z);
-}
-
-export function getBattleLaneGroundY(x: number, z?: number): number {
-  const absX = Math.abs(x);
-  if (absX > BRIDGE_HALF_SPAN_X + 0.6) {
-    return DEPLOYMENT_GROUND_Y;
-  }
-  if (z !== undefined && !BRIDGE_LANE_CENTERS_Z.some((bz) => Math.abs(z - bz) <= BRIDGE_HALF_WIDTH_Z + 0.35)) {
-    return DEPLOYMENT_GROUND_Y;
-  }
-  const bridgeBlend = Math.min(1, (BRIDGE_HALF_SPAN_X + 0.6 - absX) / 0.9);
-  const archLift = Math.max(0, 1 - absX / (BRIDGE_HALF_SPAN_X + 0.5)) * 0.68;
-  const bridgeTop = 2.36 + archLift;
-  return DEPLOYMENT_GROUND_Y + (bridgeTop - DEPLOYMENT_GROUND_Y) * bridgeBlend;
-}
 
 export interface LaneUnitEntity {
   uid: string;
@@ -337,136 +348,12 @@ export interface LaneBattleStepEvents {
   roundCardsGranted: number;
 }
 
-export interface ActiveRoguelikeBuffEntry {
-  buff: RoguelikeBuffDefinition;
-  stacks: number;
-}
-
-export interface PlayerIslandSummary {
-  index: IslandSlotIndex;
-  name: string;
-  subtitle: string;
-  accentHex: string;
-  unitCount: number;
-  hasBuilding: boolean;
-  buildingId: BuildingId | null;
-  buildingInProgress: boolean;
-}
-
 export interface PlayerIslandState {
   index: IslandSlotIndex;
   lanes: BattleLane[];
   units: LaneUnitEntity[];
   miniatures: LaneUnitEntity[];
   nextSpawnPointCursor: number;
-}
-
-export interface CardDropZoneSlot {
-  sectionIndex: number;
-  slotIndex: number;
-  uid: string | null;
-  unitId: BattleCardId | null;
-  costPaid: number;
-  deployed: boolean;
-  attachedToUnitUid?: string | null;
-  cardCode?: string;
-}
-
-export interface DeployedMythicHudState {
-  uid: string;
-  unitId: MythicHeroId;
-  name: string;
-  attackStyle: 'melee' | 'range';
-  hp: number;
-  maxHp: number;
-  shieldHp: number;
-  eclipseShieldStacks: number;
-  cooldownRemaining: number;
-  resourceLabel: string | null;
-  canActivate: boolean;
-}
-
-export interface BattleUnitHudProfile {
-  uid: string;
-  unitId: PlayableUnitId;
-  name: string;
-  faction: UnitFaction;
-  hp: number;
-  maxHp: number;
-  shieldHp: number;
-  isMythic: boolean;
-}
-
-export interface PhygitalHandSlot {
-  code: string;
-  cardId: BattleCardId;
-  category: DeckCardCategory;
-}
-
-export interface StagedScanPickup {
-  handIndex: number;
-  code: string;
-  cardId: BattleCardId;
-  category: DeckCardCategory;
-  physicalPutAwaySafe: true;
-}
-
-export interface LaneBattleHudSnapshot {
-  playMode: PlayMode;
-  pearls: number;
-  maxPearls: number;
-  turnPearlGrant: number;
-  westKeepHp: number;
-  westKeepMaxHp: number;
-  eastKeepHp: number;
-  eastKeepMaxHp: number;
-  playerHp: number;
-  playerMaxHp: number;
-  enemyHp: number;
-  enemyMaxHp: number;
-  round: number;
-  phase: BattleTurnPhase;
-  prepSecLeft: number;
-  firstAttacker: UnitFaction | null;
-  activeAttacker: UnitFaction | null;
-  nextPrepSide: UnitFaction | null;
-  pendingBuffChoices: readonly RoguelikeBuffDefinition[] | null;
-  buffDraftSecLeft: number;
-  shopAvailable: boolean;
-  shopSlotCount: number;
-  activeBuffs: readonly ActiveRoguelikeBuffEntry[];
-  enemyActiveBuffs: readonly ActiveRoguelikeBuffEntry[];
-  lastEnemyBuff: RoguelikeBuffDefinition | null;
-  costMultiplier: number;
-  outcome: 'ongoing' | 'victory' | 'defeat';
-  hand: readonly (BattleCardId | null)[];
-  handCardCodes: readonly (string | null)[];
-  nextCard: BattleCardId | null;
-  cardBox: readonly BattleCardId[];
-  cardBoxCount: number;
-  roundCardGrant: number;
-  emptyHandSlots: number;
-  deck: readonly UnitId[];
-  dropZoneSlots: readonly CardDropZoneSlot[];
-  makerSlots: readonly CardDropZoneSlot[];
-  toolFoodSlots: readonly CardDropZoneSlot[];
-  builtCount: number;
-  alliesAlive: number;
-  enemiesAlive: number;
-  activeWestIsland: IslandSlotIndex;
-  activeEastIsland: IslandSlotIndex;
-  nextSpawnPointIndex: number;
-  activeFormation: SquadFormationId;
-  westIslands: readonly PlayerIslandSummary[];
-  mythicalReserve: readonly MythicHeroId[];
-  deployedMythics: readonly DeployedMythicHudState[];
-  battleUnitProfiles: readonly BattleUnitHudProfile[];
-  phygitalHand: readonly (PhygitalHandSlot | null)[];
-  phygitalDrawCount: number;
-  phygitalDiscardCount: number;
-  activeScanPickup: StagedScanPickup | null;
-  stagedScanPickups: readonly StagedScanPickup[];
-  isMultiplayer: boolean;
 }
 
 export interface LaneBattleState {
@@ -1531,457 +1418,6 @@ export function selectNextPlayerSpawnPoint(state: LaneBattleState): {
   return { pointIndex, x: pt.x, z: pt.z };
 }
 
-// Equal symmetric spacing inside usable PLAYER_DEPLOYMENT_ZONE (x in [-60.0, -28.3], center -44.15; z in [-10.67, 10.67], center 0)
-const ZONE_CENTER_X = -44.15;
-const SECTION_COLUMN_CENTERS_X = [-31.1, -39.8, -48.5, -57.2] as const;
-const LINE_COLS_X = [-29.45, -39.25, -49.05, -58.85] as const;
-const VLINE_Z = [-9.0, -3.0, 3.0, 9.0] as const;
-const HLINE_ROW_Z = [-3.0, 3.0, -9.0, 9.0] as const;
-const TWO_ROW_Z = [-6.3, 6.3] as const;
-const THREE_ROW_Z = [-8.4, 0, 8.4] as const;
-const DIAMOND_WING_Z = [-7.8, 7.8] as const;
-
-function clampToDeploymentSafeBounds(rawX: number, rawZ: number): { x: number; z: number } {
-  const minX = PLAYER_DEPLOYMENT_ZONE.minX + 2;
-  const maxX = PLAYER_DEPLOYMENT_ZONE.maxX - 1.5;
-  const minZ = PLAYER_DEPLOYMENT_ZONE.minZ + 2;
-  const maxZ = PLAYER_DEPLOYMENT_ZONE.maxZ - 2;
-  return {
-    x: Number(Math.max(minX, Math.min(maxX, rawX)).toFixed(2)),
-    z: Number(Math.max(minZ, Math.min(maxZ, rawZ)).toFixed(2)),
-  };
-}
-
-export function getFormationSlotCoordinates(
-  formation: SquadFormationId,
-  sectionIndex: number,
-  slotIndex: number
-): { x: number; z: number } {
-  const sec =
-    ((Math.floor(sectionIndex) % DROP_ZONE_SECTION_COUNT) + DROP_ZONE_SECTION_COUNT) %
-    DROP_ZONE_SECTION_COUNT;
-  const sl =
-    ((Math.floor(slotIndex) % DROP_ZONE_SLOTS_PER_SECTION) + DROP_ZONE_SLOTS_PER_SECTION) %
-    DROP_ZONE_SLOTS_PER_SECTION;
-
-  let rawX: number = ZONE_CENTER_X;
-  let rawZ = 0;
-
-  if (formation === 'horizontal_line') {
-    rawX = LINE_COLS_X[sl];
-    rawZ = HLINE_ROW_Z[sec];
-  } else if (formation === 'vertical_line') {
-    rawX = LINE_COLS_X[sec];
-    rawZ = VLINE_Z[sl];
-  } else if (formation === 'three_front_one_back') {
-    const cx = SECTION_COLUMN_CENTERS_X[sec];
-    if (sl < 3) {
-      rawX = cx + 2.15;
-      rawZ = THREE_ROW_Z[sl];
-    } else {
-      rawX = cx - 2.15;
-      rawZ = 0;
-    }
-  } else if (formation === 'one_front_three_back') {
-    const cx = SECTION_COLUMN_CENTERS_X[sec];
-    if (sl === 0) {
-      rawX = cx + 2.15;
-      rawZ = 0;
-    } else {
-      rawX = cx - 2.15;
-      rawZ = THREE_ROW_Z[sl - 1];
-    }
-  } else if (formation === 'diamond') {
-    const cx = SECTION_COLUMN_CENTERS_X[sec];
-    if (sl === 0) {
-      rawX = cx + 2.15;
-      rawZ = 0;
-    } else if (sl === 1 || sl === 2) {
-      rawX = cx;
-      rawZ = DIAMOND_WING_Z[sl - 1];
-    } else {
-      rawX = cx - 2.15;
-      rawZ = 0;
-    }
-  } else {
-    // 'two_front_two_back'
-    const cx = SECTION_COLUMN_CENTERS_X[sec];
-    rawX = sl < 2 ? cx + 2.15 : cx - 2.15;
-    rawZ = TWO_ROW_Z[sl % 2];
-  }
-
-  return clampToDeploymentSafeBounds(rawX, rawZ);
-}
-
-/**
- * Computes evenly distributed, center-balanced formation positions across the entire
- * PLAYER_DEPLOYMENT_ZONE for any active army size N (1..16+).
- */
-export function getBalancedArmyFormationTargets(
-  formation: SquadFormationId,
-  totalCount: number
-): Array<{ x: number; z: number }> {
-  const n = Math.max(0, Math.floor(totalCount));
-  if (n === 0) return [];
-
-  const capped = Math.min(n, DROP_ZONE_TOTAL_SLOTS);
-  const groupCount = Math.ceil(capped / DROP_ZONE_SLOTS_PER_SECTION);
-  const baseSize = Math.floor(capped / groupCount);
-  const extraCount = capped % groupCount;
-
-  const colCentersByCount: Record<number, readonly number[]> = {
-    1: [ZONE_CENTER_X],
-    2: [-36.2, -52.1],
-    3: [-32.65, ZONE_CENTER_X, -55.65],
-    4: SECTION_COLUMN_CENTERS_X,
-  };
-  const vlineColsByCount: Record<number, readonly number[]> = {
-    1: [ZONE_CENTER_X],
-    2: [-36.2, -52.1],
-    3: [-32.65, ZONE_CENTER_X, -55.65],
-    4: LINE_COLS_X,
-  };
-  const hlineRowsByCount: Record<number, readonly number[]> = {
-    1: [0],
-    2: [-5.3, 5.3],
-    3: [-8.0, 0, 8.0],
-    4: HLINE_ROW_Z,
-  };
-  const halfDepthByCount: Record<number, number> = {
-    1: 7.95,
-    2: 3.6,
-    3: 2.6,
-    4: 2.15,
-  };
-  const diamondHalfByCount: Record<number, number> = {
-    1: 10.65,
-    2: 3.8,
-    3: 2.6,
-    4: 2.15,
-  };
-
-  const hlineCols2 = [-34.35, -53.95] as const;
-  const hlineCols3 = [-31.1, ZONE_CENTER_X, -57.2] as const;
-
-  const cols = colCentersByCount[groupCount] ?? SECTION_COLUMN_CENTERS_X;
-  const vlineCols = vlineColsByCount[groupCount] ?? LINE_COLS_X;
-  const hlineRows = hlineRowsByCount[groupCount] ?? HLINE_ROW_Z;
-  const halfX = halfDepthByCount[groupCount] ?? 2.15;
-  const diamondHalfX = diamondHalfByCount[groupCount] ?? 2.15;
-
-  const targets: Array<{ x: number; z: number }> = [];
-
-  for (let g = 0; g < groupCount; g++) {
-    const k = baseSize + (g < extraCount ? 1 : 0);
-    const cx = cols[g] ?? ZONE_CENTER_X;
-    const vx = vlineCols[g] ?? ZONE_CENTER_X;
-    const hz = hlineRows[g] ?? 0;
-
-    for (let j = 0; j < k; j++) {
-      let rawX: number = cx;
-      let rawZ = 0;
-
-      if (k === 1) {
-        rawX = formation === 'horizontal_line' ? ZONE_CENTER_X : formation === 'vertical_line' ? vx : cx;
-        rawZ = formation === 'horizontal_line' ? hz : 0;
-      } else if (k === 2) {
-        if (formation === 'horizontal_line') {
-          rawX = hlineCols2[j];
-          rawZ = hz;
-        } else if (formation === 'vertical_line') {
-          rawX = vx;
-          rawZ = TWO_ROW_Z[j];
-        } else if (formation === 'two_front_two_back') {
-          rawX = cx;
-          rawZ = TWO_ROW_Z[j];
-        } else if (formation === 'diamond') {
-          rawX = cx + (j === 0 ? diamondHalfX : -diamondHalfX);
-          rawZ = 0;
-        } else {
-          // 3-1 or 1-3 with 2 units: clear front/back balance
-          rawX = cx + (j === 0 ? halfX : -halfX);
-          rawZ = 0;
-        }
-      } else if (k === 3) {
-        if (formation === 'horizontal_line') {
-          rawX = hlineCols3[j];
-          rawZ = hz;
-        } else if (formation === 'vertical_line') {
-          rawX = vx;
-          rawZ = THREE_ROW_Z[j];
-        } else if (formation === 'three_front_one_back') {
-          if (j < 2) {
-            rawX = cx + halfX;
-            rawZ = TWO_ROW_Z[j];
-          } else {
-            rawX = cx - halfX;
-            rawZ = 0;
-          }
-        } else if (formation === 'one_front_three_back') {
-          if (j === 0) {
-            rawX = cx + halfX;
-            rawZ = 0;
-          } else {
-            rawX = cx - halfX;
-            rawZ = TWO_ROW_Z[j - 1];
-          }
-        } else if (formation === 'diamond') {
-          if (j === 0) {
-            rawX = cx + diamondHalfX;
-            rawZ = 0;
-          } else {
-            rawX = cx - diamondHalfX;
-            rawZ = DIAMOND_WING_Z[j - 1];
-          }
-        } else {
-          // 2-2 with 3 units: 2 front, 1 centered back
-          if (j < 2) {
-            rawX = cx + halfX;
-            rawZ = TWO_ROW_Z[j];
-          } else {
-            rawX = cx - halfX;
-            rawZ = 0;
-          }
-        }
-      } else {
-        // k === 4
-        if (formation === 'horizontal_line') {
-          rawX = LINE_COLS_X[j];
-          rawZ = hz;
-        } else if (formation === 'vertical_line') {
-          rawX = vx;
-          rawZ = VLINE_Z[j];
-        } else if (formation === 'three_front_one_back') {
-          if (j < 3) {
-            rawX = cx + halfX;
-            rawZ = THREE_ROW_Z[j];
-          } else {
-            rawX = cx - halfX;
-            rawZ = 0;
-          }
-        } else if (formation === 'one_front_three_back') {
-          if (j === 0) {
-            rawX = cx + halfX;
-            rawZ = 0;
-          } else {
-            rawX = cx - halfX;
-            rawZ = THREE_ROW_Z[j - 1];
-          }
-        } else if (formation === 'diamond') {
-          if (j === 0) {
-            rawX = cx + diamondHalfX;
-            rawZ = 0;
-          } else if (j === 1 || j === 2) {
-            rawX = cx;
-            rawZ = DIAMOND_WING_Z[j - 1];
-          } else {
-            rawX = cx - diamondHalfX;
-            rawZ = 0;
-          }
-        } else {
-          rawX = j < 2 ? cx + halfX : cx - halfX;
-          rawZ = TWO_ROW_Z[j % 2];
-        }
-      }
-
-      targets.push(clampToDeploymentSafeBounds(rawX, rawZ));
-    }
-  }
-
-  // Overflow beyond 16 units (fallback grid offsets around existing targets)
-  for (let extra = DROP_ZONE_TOTAL_SLOTS; extra < n; extra++) {
-    const anchor = targets[extra % targets.length];
-    const ring = Math.floor(extra / DROP_ZONE_TOTAL_SLOTS);
-    const angle = ((extra % 8) / 8) * Math.PI * 2 + 0.4;
-    targets.push(
-      clampToDeploymentSafeBounds(
-        anchor.x + Math.cos(angle) * (2.6 + ring * 1.4),
-        anchor.z + Math.sin(angle) * (2.6 + ring * 1.4)
-      )
-    );
-  }
-
-  return targets;
-}
-
-export interface FormationPreviewPad {
-  x: number;
-  z: number;
-  isNextSpawn: boolean;
-}
-
-/**
- * Returns upcoming unplaced spawn preview pads aligned with the active balanced formation.
- * Placed characters have their own ground rings directly following their live coordinates.
- */
-export function previewFormationSpawnPads(
-  state: Pick<LaneBattleState, 'units' | 'activeFormation'>,
-  includeNextWhenOverFour: boolean
-): FormationPreviewPad[] {
-  const allies = state.units.filter(
-    (u) =>
-      u.faction === 'allies' &&
-      u.hp > 0 &&
-      u.squadSectionIndex !== 4 &&
-      !u.combat.isDuwendeGuard &&
-      !isNoncombatantMaker(u)
-  );
-  if (allies.length >= DROP_ZONE_TOTAL_SLOTS) {
-    return [];
-  }
-
-  if (allies.length === 0) {
-    const fourTargets = getBalancedArmyFormationTargets(state.activeFormation, 4);
-    return fourTargets.map((pt, idx) => ({
-      x: pt.x,
-      z: pt.z,
-      isNextSpawn: idx === 0,
-    }));
-  }
-
-  if (allies.length < 4) {
-    // Show upcoming pads up to 4 total slots without overlapping already-placed characters
-    const fourTargets = getBalancedArmyFormationTargets(state.activeFormation, 4);
-    const unused = fourTargets.filter((pt) =>
-      allies.every((u) => Math.hypot(u.x - pt.x, u.z - pt.z) >= 2.2)
-    );
-    const needed = 4 - allies.length;
-    const picked = unused.slice(0, needed);
-    return picked.map((pt, idx) => ({
-      x: pt.x,
-      z: pt.z,
-      isNextSpawn: idx === 0,
-    }));
-  }
-
-  if (!includeNextWhenOverFour) {
-    return [];
-  }
-
-  const nextTotal = Math.min(DROP_ZONE_TOTAL_SLOTS, allies.length + 1);
-  const nextTargets = getBalancedArmyFormationTargets(state.activeFormation, nextTotal);
-  const nextCandidate = nextTargets[nextTargets.length - 1];
-  return nextCandidate ? [{ x: nextCandidate.x, z: nextCandidate.z, isNextSpawn: true }] : [];
-}
-
-function resolveClearDeploymentCoord(
-  tx: number,
-  tz: number,
-  occupiedCoords: ReadonlyArray<{ x: number; z: number }>,
-  minDist = 1.95
-): { x: number; z: number } {
-  if (occupiedCoords.every((c) => Math.hypot(c.x - tx, c.z - tz) >= minDist)) {
-    return clampToDeploymentSafeBounds(tx, tz);
-  }
-  const minX = PLAYER_DEPLOYMENT_ZONE.minX + 2;
-  const maxX = PLAYER_DEPLOYMENT_ZONE.maxX - 1.5;
-  const minZ = PLAYER_DEPLOYMENT_ZONE.minZ + 2;
-  const maxZ = PLAYER_DEPLOYMENT_ZONE.maxZ - 2;
-  for (let ring = 1; ring <= 5; ring++) {
-    const rad = 2.2 + (ring - 1) * 1.6;
-    const steps = 6 + ring * 2;
-    for (let k = 0; k < steps; k++) {
-      const ang = (k / steps) * Math.PI * 2;
-      const cx = Math.max(minX, Math.min(maxX, tx + Math.cos(ang) * rad));
-      const cz = Math.max(minZ, Math.min(maxZ, tz + Math.sin(ang) * rad));
-      if (occupiedCoords.every((c) => Math.hypot(c.x - cx, c.z - cz) >= minDist)) {
-        return { x: Number(cx.toFixed(2)), z: Number(cz.toFixed(2)) };
-      }
-    }
-  }
-  return clampToDeploymentSafeBounds(tx, tz);
-}
-
-function getSortedFormationOrder(units: readonly LaneUnitEntity[]): LaneUnitEntity[] {
-  return [...units]
-    .map((u, originalIdx) => ({ u, originalIdx }))
-    .sort((a, b) => {
-      const keyA =
-        (a.u.squadSectionIndex ?? DROP_ZONE_SECTION_COUNT) * DROP_ZONE_SLOTS_PER_SECTION +
-        (a.u.squadSlotIndex ?? DROP_ZONE_SLOTS_PER_SECTION);
-      const keyB =
-        (b.u.squadSectionIndex ?? DROP_ZONE_SECTION_COUNT) * DROP_ZONE_SLOTS_PER_SECTION +
-        (b.u.squadSlotIndex ?? DROP_ZONE_SLOTS_PER_SECTION);
-      if (keyA !== keyB) return keyA - keyB;
-      return a.originalIdx - b.originalIdx;
-    })
-    .map((entry) => entry.u);
-}
-
-export interface FormationMoveRecord {
-  uid: string;
-  fromX: number;
-  fromZ: number;
-  toX: number;
-  toZ: number;
-}
-
-function applyBalancedFormationToUnitList(
-  units: LaneUnitEntity[],
-  lanes: readonly BattleLane[],
-  formation: SquadFormationId,
-  recordMoves: boolean,
-  respectManualPlacement: boolean
-): FormationMoveRecord[] {
-  const allies = units.filter(
-    (u) =>
-      u.faction === 'allies' &&
-      u.hp > 0 &&
-      u.squadSectionIndex !== 4 &&
-      !u.combat.isDuwendeGuard &&
-      !isNoncombatantMaker(u)
-  );
-  if (allies.length === 0) return [];
-
-  if (!respectManualPlacement) {
-    for (let i = 0; i < allies.length; i++) {
-      allies[i].manuallyPlaced = false;
-    }
-  }
-
-  const fixedUnits = allies.filter((u) => Boolean(u.manuallyPlaced));
-  const formationUnits = getSortedFormationOrder(allies.filter((u) => !u.manuallyPlaced));
-  const targets = getBalancedArmyFormationTargets(formation, formationUnits.length);
-
-  const usedCoords: Array<{ x: number; z: number }> = fixedUnits.map((u) => ({
-    x: u.x,
-    z: u.z,
-  }));
-  const moved: FormationMoveRecord[] = [];
-
-  for (let idx = 0; idx < formationUnits.length; idx++) {
-    const u = formationUnits[idx];
-    const prevX = u.x;
-    const prevZ = u.z;
-    const target = targets[idx] ?? { x: ZONE_CENTER_X, z: 0 };
-    const resolved = resolveClearDeploymentCoord(target.x, target.z, usedCoords, 1.95);
-    usedCoords.push(resolved);
-    u.x = resolved.x;
-    u.z = resolved.z;
-    u.y = getBattleLaneGroundY(u.x, u.z);
-    u.heading = Math.PI / 2;
-    const lane = getLaneAtPosition(lanes, u.x, u.z);
-    if (lane && (lane.laneIndex === 0 || lane.laneIndex === 1 || lane.laneIndex === 2)) {
-      u.laneIndex = lane.laneIndex;
-    }
-    u.startX = u.x;
-    u.startY = u.y;
-    u.startZ = u.z;
-    u.startHeading = u.heading;
-    u.startLaneIndex = u.laneIndex;
-    if (recordMoves && (Math.abs(resolved.x - prevX) > 0.01 || Math.abs(resolved.z - prevZ) > 0.01)) {
-      moved.push({
-        uid: u.uid,
-        fromX: prevX,
-        fromZ: prevZ,
-        toX: resolved.x,
-        toZ: resolved.z,
-      });
-    }
-  }
-
-  return moved;
-}
 
 export function setSquadFormation(
   state: LaneBattleState,
@@ -4564,274 +4000,16 @@ export function setDeckSlotUnit(
   return true;
 }
 
-export function getBuiltSlotCount(lanes: readonly BattleLane[]): number {
-  let count = 0;
-  for (const lane of lanes) {
-    for (const slot of lane.buildingSlots) {
-      if (slot.status === 'occupied') count++;
-    }
-  }
-  return count;
-}
-
-export function getTotalBuiltSlotCount(state: Pick<LaneBattleState, 'westIslands'>): number {
-  let count = 0;
-  for (const island of state.westIslands) {
-    count += getBuiltSlotCount(island.lanes);
-  }
-  return count;
-}
-
-function mapBuffEntries(
-  map: Partial<Record<RoguelikeBuffId, number>>
-): ActiveRoguelikeBuffEntry[] {
-  const result: ActiveRoguelikeBuffEntry[] = [];
-  for (const [id, count] of Object.entries(map) as Array<[RoguelikeBuffId, number | undefined]>) {
-    if (count && count > 0) {
-      result.push({
-        buff: getRoguelikeBuffDefinition(id),
-        stacks: count,
-      });
-    }
-  }
-  return result;
-}
-
 export function getLaneBattleHudSnapshot(state: LaneBattleState): LaneBattleHudSnapshot {
   const builtCount = getTotalBuiltSlotCount(state);
-  let alliesAlive = 0;
-  let enemiesAlive = 0;
-  for (const u of state.units) {
-    if (u.hp > 0) {
-      if (u.faction === 'allies') alliesAlive++;
-      else enemiesAlive++;
-    }
-  }
-
-  const westIslands: PlayerIslandSummary[] = state.westIslands.map((island) => {
-    const theme = WEST_ISLAND_THEMES[island.index] ?? WEST_ISLAND_THEMES[0];
-    const slot = island.lanes[0]?.buildingSlots[0];
-    let unitCount = 0;
-    if (island.index === state.activeWestIsland) {
-      unitCount = alliesAlive;
-    } else {
-      for (let i = 0; i < island.units.length; i++) {
-        if (island.units[i].hp > 0) unitCount++;
-      }
-    }
-    return {
-      index: island.index,
-      name: theme.name,
-      subtitle: theme.subtitle,
-      accentHex: theme.accentHex,
-      unitCount,
-      hasBuilding: slot?.status === 'occupied',
-      buildingId: (slot?.buildingKind as BuildingId | null) ?? null,
-      buildingInProgress:
-        slot?.status === 'reserved' || slot?.status === 'under_construction',
-    };
-  });
-
-  const deployedMythics: DeployedMythicHudState[] = state.units
-    .filter((u) => u.faction === 'allies' && u.hp > 0 && isMythicHeroId(u.unitId))
-    .map((u) => {
-      const mId = u.unitId as MythicHeroId;
-      const def = MYTHIC_HERO_DEFINITIONS.find((d) => d.id === mId);
-      const pattern = getPlayableAttackPattern(mId);
-      let resourceLabel: string | null = null;
-      if (mId === 'bakunawa') resourceLabel = `Eclipse ${u.combat.eclipseCounters}/5`;
-      else if (mId === 'lalahon') resourceLabel = `Heat Stg ${u.combat.heatStage}`;
-      else if (mId === 'mayari') resourceLabel = `Moon ${Math.ceil(u.combat.lunarBlessingTimer)}s`;
-      else if (mId === 'minokawa' && u.combat.statuses.minokawaFrenzyTimer > 0) resourceLabel = 'Frenzy +10%';
-      else if (mId === 'arimaonga' && u.combat.arimaongaConsecutiveHits > 0) resourceLabel = `Combo ${u.combat.arimaongaConsecutiveHits}/3`;
-      else if (mId === 'sarimanok') resourceLabel = `Fortune ${u.combat.fortuneCharges}/2`;
-      else if (mId === 'apolaki') resourceLabel = `Solar ${u.combat.solarCharges}/5`;
-      else if (mId === 'lakapati') resourceLabel = `Harvest ${u.combat.harvestCharges}/3`;
-      else if (mId === 'bacobaco' && u.combat.statuses.resilienceTimer > 0 && u.combat.statuses.resilienceStacks > 0) {
-        resourceLabel = `Resil ${u.combat.statuses.resilienceStacks}/5`;
-      }
-
-      const canActivate =
-        state.outcome === 'ongoing' &&
-        state.phase === 'battle' &&
-        u.hp > 0 &&
-        u.combat.activeCooldown <= 0 &&
-        u.combat.statuses.silenceTimer <= 0 &&
-        !isUnitIncapacitated(u) &&
-        (mId !== 'bakunawa' || u.combat.eclipseCounters >= 1);
-
-      return {
-        uid: u.uid,
-        unitId: mId,
-        name: def?.name ?? mId,
-        attackStyle: pattern.attackStyle,
-        hp: Math.round(u.hp),
-        maxHp: Math.round(u.maxHp),
-        shieldHp: Math.round(u.combat.statuses.shieldHp),
-        eclipseShieldStacks: u.combat.statuses.eclipseShieldStacks,
-        cooldownRemaining: Number(u.combat.activeCooldown.toFixed(1)),
-        resourceLabel,
-        canActivate,
-      };
-    });
-
-  const battleUnitProfiles: BattleUnitHudProfile[] = state.units
-    .filter((u) => !u.combat.isMiniature)
-    .sort((a, b) => {
-      if (a.faction !== b.faction) {
-        return a.faction === 'allies' ? -1 : 1;
-      }
-      const aMythic = isMythicHeroId(a.unitId) ? 0 : 1;
-      const bMythic = isMythicHeroId(b.unitId) ? 0 : 1;
-      if (aMythic !== bMythic) return aMythic - bMythic;
-      return a.uid.localeCompare(b.uid);
-    })
-    .slice(0, 12)
-    .map((u) => {
-      const meta = getPlayableUnitMeta(u.unitId);
-      return {
-        uid: u.uid,
-        unitId: u.unitId,
-        name: meta.name,
-        faction: u.faction,
-        hp: Math.max(0, Math.round(u.hp)),
-        maxHp: Math.max(1, Math.round(u.maxHp)),
-        shieldHp: Math.max(0, Math.round(u.combat.statuses.shieldHp)),
-        isMythic: meta.isMythic,
-      };
-    });
-
-  return {
-    playMode: state.playMode,
-    pearls: Math.floor(state.pearls),
+  return buildLaneBattleHudSnapshot(state, {
     maxPearls: MAX_PEARLS,
-    turnPearlGrant: getTurnPearlGrant(state, builtCount),
-    westKeepHp: Math.max(0, Math.round(state.westKeepHp)),
-    westKeepMaxHp: state.westKeepMaxHp,
-    eastKeepHp: Math.max(0, Math.round(state.eastKeepHp)),
-    eastKeepMaxHp: state.eastKeepMaxHp,
-    playerHp: state.playerHp,
     playerMaxHp: PLAYER_MAX_HP,
-    enemyHp: state.enemyHp,
-    enemyMaxHp: PLAYER_MAX_HP,
-    round: state.round,
-    phase: state.phase,
-    prepSecLeft: Math.max(0, Math.ceil(state.prepTimer)),
-    firstAttacker: state.firstAttacker,
-    activeAttacker: state.activeAttacker,
-    nextPrepSide: state.nextPrepSide,
-    pendingBuffChoices: state.pendingBuffChoices
-      ? state.pendingBuffChoices.map((id) => getRoguelikeBuffDefinition(id))
-      : null,
-    buffDraftSecLeft: state.pendingBuffChoices ? Math.max(0, Math.ceil(state.buffDraftTimer)) : 0,
-    shopAvailable: state.phase === 'player_prep' && state.outcome === 'ongoing',
     shopSlotCount: SHOP_SLOT_COUNT,
-    activeBuffs: mapBuffEntries(state.activeBuffs),
-    enemyActiveBuffs: mapBuffEntries(state.enemyActiveBuffs),
-    lastEnemyBuff: state.lastEnemyBuffId ? getRoguelikeBuffDefinition(state.lastEnemyBuffId) : null,
-    costMultiplier: state.buffModifiers.costMultiplier,
-    outcome: state.outcome,
-    hand: [...state.hand],
-    handCardCodes: [...state.handCardCodes],
-    nextCard: state.cardBox[0] ?? null,
-    cardBox: [...state.cardBox],
-    cardBoxCount: state.cardBox.length,
     roundCardGrant: ROUND_CARD_BOX_GRANT,
-    emptyHandSlots: state.hand.filter((card) => card === null).length,
-    deck: [...state.deck],
-    dropZoneSlots: state.dropZoneSlots.map((slot) => ({ ...slot })),
-    makerSlots: state.makerSlots.map((slot) => ({ ...slot })),
-    toolFoodSlots: state.toolFoodSlots.map((slot) => ({ ...slot })),
-    builtCount,
-    alliesAlive,
-    enemiesAlive,
-    activeWestIsland: state.activeWestIsland,
-    activeEastIsland: state.activeEastIsland,
+    turnPearlGrant: getTurnPearlGrant(state, builtCount),
     nextSpawnPointIndex: previewNextPlayerSpawnPointIndex(state),
-    activeFormation: state.activeFormation,
-    westIslands,
-    mythicalReserve: [...state.mythicalReserve],
-    deployedMythics,
-    battleUnitProfiles,
-    phygitalHand: state.phygitalHand.map((slot) => (slot ? { ...slot } : null)),
-    phygitalDrawCount: state.phygitalDrawPile.length,
-    phygitalDiscardCount: state.phygitalDiscardPile.length,
-    activeScanPickup: state.activeScanPickup ? { ...state.activeScanPickup } : null,
-    stagedScanPickups: state.stagedScanPickups.map((p) => ({ ...p })),
-    isMultiplayer: state.isMultiplayer,
-  };
-}
-
-function getBridgeDeckZ(unit: LaneUnitEntity, lanes: readonly BattleLane[]): number {
-  const lane = lanes[unit.laneIndex];
-  return BRIDGE_LANE_CENTERS_Z[unit.laneIndex] ?? lane?.bridgeCenterZ ?? BRIDGE_LANE_CENTERS_Z[0] ?? 0;
-}
-
-function getTargetBridgeLaneZ(unit: LaneUnitEntity, lanes: readonly BattleLane[]): number {
-  const bridgeZ = getBridgeDeckZ(unit, lanes);
-  const spread = Math.max(0.95, BRIDGE_SAFE_HALF_Z - 1.1);
-  const bridgeOffset = Math.max(-spread, Math.min(spread, unit.laneOffsetZ * 1.4));
-  return bridgeZ + bridgeOffset;
-}
-
-function constrainToDryGroundOrBridge(
-  unit: LaneUnitEntity,
-  prevX: number,
-  prevZ: number,
-  lanes: readonly BattleLane[]
-): void {
-  const bridgeZ = getBridgeDeckZ(unit, lanes);
-  const rc = getRiverCenterX(unit.z);
-  const distFromRiver = Math.abs(unit.x - rc);
-
-  if (distFromRiver < RIVER_NO_WALK_HALF_X) {
-    const matchedBridgeZ =
-      BRIDGE_LANE_CENTERS_Z.find((bz) => Math.abs(unit.z - bz) <= BRIDGE_SAFE_HALF_Z + 0.15) ??
-      (Math.abs(unit.z - bridgeZ) <= BRIDGE_SAFE_HALF_Z + 0.15 ? bridgeZ : null);
-
-    if (matchedBridgeZ !== null && Math.abs(unit.x) <= BRIDGE_CROSS_HALF_X) {
-      unit.z = Math.max(
-        matchedBridgeZ - BRIDGE_SAFE_HALF_Z,
-        Math.min(matchedBridgeZ + BRIDGE_SAFE_HALF_Z, unit.z)
-      );
-    } else {
-      const prevRc = getRiverCenterX(prevZ);
-      const bankSide =
-        prevX !== prevRc
-          ? Math.sign(prevX - prevRc)
-          : unit.faction === 'allies'
-            ? -1
-            : 1;
-      unit.x = rc + bankSide * (RIVER_NO_WALK_HALF_X + 0.2);
-    }
-  } else if (Math.abs(unit.x) <= BRIDGE_CROSS_HALF_X && Math.abs(unit.z - bridgeZ) <= BRIDGE_HALF_WIDTH_Z + 0.4) {
-    unit.z = Math.max(bridgeZ - BRIDGE_SAFE_HALF_Z, Math.min(bridgeZ + BRIDGE_SAFE_HALF_Z, unit.z));
-  }
-
-  // Keep units clear of outer coastal ocean tiles around either circular island, sliding smoothly along curved shores
-  if (isUnitInRiverWater(unit.x, unit.z)) {
-    const islandCenterX = unit.x >= 0 ? 48 : -48;
-    if (!isUnitInRiverWater(prevX, prevZ)) {
-      if (!isUnitInRiverWater(unit.x, prevZ * 0.94)) {
-        unit.z = prevZ * 0.94;
-      } else if (!isUnitInRiverWater(prevX, unit.z * 0.94)) {
-        unit.x = prevX;
-        unit.z *= 0.94;
-      } else {
-        unit.x = prevX + Math.sign(islandCenterX - prevX) * 0.25;
-        unit.z = prevZ * 0.94;
-        if (isUnitInRiverWater(unit.x, unit.z)) {
-          unit.x = prevX;
-          unit.z = prevZ;
-        }
-      }
-    } else {
-      unit.x += Math.sign(islandCenterX - unit.x) * 0.6;
-      unit.z *= 0.92;
-    }
-  }
-
-  unit.y = getBattleLaneGroundY(unit.x, unit.z);
+  });
 }
 
 export function resetUnitToStartingPosition(unit: LaneUnitEntity): void {

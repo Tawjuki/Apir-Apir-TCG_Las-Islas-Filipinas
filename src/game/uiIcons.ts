@@ -52,3 +52,19 @@ export const UI_ICONS = {
   skillTier4: new URL('../assets/Icon/Skill HUD/Skill Tier 4.png', import.meta.url).href,
   skillTier5: new URL('../assets/Icon/Skill HUD/Skill Tier 5.png', import.meta.url).href,
 } as const;
+
+export const ISLAND_EMBLEM_ICONS: readonly [string, string, string, string, string] = [
+  UI_ICONS.dambana,
+  UI_ICONS.kayanuhan,
+  UI_ICONS.katubigan,
+  UI_ICONS.pamayanan,
+  UI_ICONS.aliwanan,
+];
+
+export const CLASS_BADGE_ICONS: Readonly<Record<'makers' | 'frontiers' | 'weavers' | 'fables', string>> = {
+  makers: UI_ICONS.crafting,
+  frontiers: UI_ICONS.shield,
+  weavers: UI_ICONS.talino,
+  fables: UI_ICONS.dahon,
+};
+

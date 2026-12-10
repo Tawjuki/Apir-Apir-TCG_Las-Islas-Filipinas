@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import { detectSoftwareGl } from './qualityProfile';
 import type { ProjectileKind } from './units';
-import { buildOptimizedVoxelWorldMeshes, type OptimizedVoxelWorldMeshes } from './voxelMeshOptimizer';
+import {
+  buildOptimizedVoxelWorldMeshes,
+  createFiveFaceBoxGeometry,
+  type OptimizedVoxelWorldMeshes,
+} from './voxelMeshOptimizer';
 import { DEPLOYMENT_GROUND_Y, type LaneDeploymentZone, type VoxelInstance, type VoxelWorldData } from './voxelWorld';
 
 // Steep overhead tabletop perspective matching 1.5m x 1.5m table + 0.5m board + separated Card Drop Zone
@@ -219,28 +222,7 @@ export function setProjectileDimensions(
   }
 }
 
-export { detectSoftwareGl };
-
-export function createFiveFaceBoxGeometry(): THREE.BoxGeometry {
-  const geo = new THREE.BoxGeometry(1, 1, 1);
-  const index = geo.getIndex();
-  const normal = geo.getAttribute('normal');
-  if (index && normal) {
-    const kept: number[] = [];
-    for (let i = 0; i < index.count; i += 3) {
-      const a = index.getX(i);
-      const b = index.getX(i + 1);
-      const c = index.getX(i + 2);
-      // Drop the -Y bottom face (never visible from top-down camera)
-      if (normal.getY(a) < -0.5 && normal.getY(b) < -0.5 && normal.getY(c) < -0.5) {
-        continue;
-      }
-      kept.push(a, b, c);
-    }
-    geo.setIndex(kept);
-  }
-  return geo;
-}
+export { createFiveFaceBoxGeometry };
 
 export function buildInstancedBucket(
   items: VoxelInstance[],
@@ -443,7 +425,7 @@ export function createIslandWorldBundle(
   includeFlatGround: boolean,
   boxGeo: THREE.BufferGeometry,
   mats: IslandBundleMaterials,
-  isSoftwareGl: boolean
+  shadowsEnabled: boolean
 ): IslandMeshBundle {
   const canopySwayItems: VoxelInstance[] = [];
   const clutterSwayItems: VoxelInstance[] = [];
@@ -480,23 +462,23 @@ export function createIslandWorldBundle(
     () => false,
     mats.accentMat,
     mats.accentMat,
-    !isSoftwareGl,
-    !isSoftwareGl
+    shadowsEnabled,
+    shadowsEnabled
   );
 
   const canopySwayMesh = buildInstancedBucket(
     canopySwayItems,
     boxGeo,
     mats.swayMat,
-    !isSoftwareGl,
-    !isSoftwareGl
+    shadowsEnabled,
+    shadowsEnabled
   );
   const clutterSwayMesh = buildInstancedBucket(
     clutterSwayItems,
     boxGeo,
     mats.swayMat,
     false,
-    !isSoftwareGl
+    shadowsEnabled
   );
   const warmEmissiveMesh = buildInstancedBucket(
     warmEmissiveItems,
@@ -620,7 +602,7 @@ export function createAnimatedSkyBridgeBundle(
   data: VoxelWorldData,
   boxGeo: THREE.BufferGeometry,
   mats: IslandBundleMaterials,
-  isSoftwareGl: boolean
+  shadowsEnabled: boolean
 ): AnimatedSkyBridgeBundle {
   const matteMat = new THREE.MeshStandardMaterial({
     roughness: 0.88,
@@ -635,15 +617,15 @@ export function createAnimatedSkyBridgeBundle(
     matteItems,
     boxGeo,
     matteMat,
-    !isSoftwareGl,
-    !isSoftwareGl
+    shadowsEnabled,
+    shadowsEnabled
   );
   const accentMesh = buildInstancedBucket(
     accentItems,
     boxGeo,
     mats.accentMat,
-    !isSoftwareGl,
-    !isSoftwareGl
+    shadowsEnabled,
+    shadowsEnabled
   );
   const emissiveMesh = buildInstancedBucket(
     emissiveItems,

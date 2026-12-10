@@ -5265,17 +5265,10 @@ export function buildArticulatedUnitVisual(
       }
 
       let stepDt = safeDt;
-      if (detailLevel === 'medium') {
+      if (detailLevel === 'medium' || detailLevel === 'low') {
+        const lodInterval = detailLevel === 'medium' ? 0.024 : 0.038;
         lodAccumulator += safeDt;
-        if (lastFullPoseApplied && lodAccumulator < 0.024) {
-          if (animState === 'walk') walkPhase += safeDt * strideSpeed;
-          return;
-        }
-        stepDt = Math.min(0.05, Math.max(safeDt, lodAccumulator));
-        lodAccumulator = 0;
-      } else if (detailLevel === 'low') {
-        lodAccumulator += safeDt;
-        if (lastFullPoseApplied && lodAccumulator < 0.038) {
+        if (lastFullPoseApplied && lodAccumulator < lodInterval) {
           if (animState === 'walk') walkPhase += safeDt * strideSpeed;
           return;
         }
@@ -5294,7 +5287,7 @@ export function buildArticulatedUnitVisual(
 
       if (isArticulated) {
         if (animState === 'walk') {
-          walkPhase += (detailLevel === 'high' ? safeDt : safeDt) * strideSpeed;
+          walkPhase += safeDt * strideSpeed;
         }
         const pose = evaluateArticulatedPose(
           {

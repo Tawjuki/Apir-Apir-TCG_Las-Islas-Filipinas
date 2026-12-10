@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { BattleCardId } from '../game/equipment';
+import type { QualityPreset } from '../game/types';
 import { createUnitPortraitStudio, type UnitPortraitStudio } from '../game/unitPortraits';
 
 const sharedPortraitCache = new Map<BattleCardId, string>();
@@ -19,7 +20,8 @@ function getCacheSnapshot(cardIds: readonly BattleCardId[]): Partial<Record<Batt
  * using a temporary offscreen WebGL portrait studio, then immediately disposes it.
  */
 export function useBattleCardPortraits(
-  cardIds: readonly BattleCardId[]
+  cardIds: readonly BattleCardId[],
+  qualityPreset: QualityPreset = 'high'
 ): Partial<Record<BattleCardId, string>> {
   const key = useMemo(() => Array.from(new Set(cardIds)).join('|'), [cardIds]);
   const [portraits, setPortraits] = useState<Partial<Record<BattleCardId, string>>>(() =>
@@ -43,7 +45,7 @@ export function useBattleCardPortraits(
     let studio: UnitPortraitStudio | null = null;
 
     try {
-      studio = createUnitPortraitStudio();
+      studio = createUnitPortraitStudio(qualityPreset);
     } catch {
       studio = null;
     }
@@ -100,7 +102,7 @@ export function useBattleCardPortraits(
         studio = null;
       }
     };
-  }, [key]);
+  }, [key, qualityPreset]);
 
   return portraits;
 }

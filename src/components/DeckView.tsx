@@ -27,7 +27,6 @@ import {
   clonePlayerDeck,
   countCopiesInList,
   createEmptyPlayerDeck,
-  getSpecialCardDefinition,
   removeCardFromDeck,
   toggleDeckIsland,
   validatePlayerDeck,
@@ -35,6 +34,7 @@ import {
   type PlayerDeckConfig,
   type SpecialCardDefinition,
 } from '../game/deck';
+import { getCardPreviewMeta, getCardTileMeta, type CardPreviewTargetMeta } from '../game/battleCardMeta';
 import type { BattleCardId, EquipmentCardId } from '../game/equipment';
 import {
   MYTHIC_HERO_DEFINITIONS,
@@ -43,13 +43,12 @@ import {
 import type { GameSettings } from '../game/types';
 import {
   UNIT_CLASSES,
-  getUnitDefinition,
   type UnitClassId,
   type UnitDefinition,
   type UnitId,
 } from '../game/units';
 import { getUnitTacticalProfile } from '../game/unitTacticalCodex';
-import { UI_ICONS } from '../game/uiIcons';
+import { ISLAND_EMBLEM_ICONS, UI_ICONS } from '../game/uiIcons';
 import { getBattleCardClassKey, getVoxelCardStyle } from '../game/voxelCard';
 import {
   WEST_ISLAND_THEMES,
@@ -78,13 +77,6 @@ const ISLAND_TACTICAL_BLURBS: Record<IslandSlotIndex, string> = {
   4: 'Arcane crystal highlands amplifying Fable mobility and relic timing.',
 };
 
-const ISLAND_ICONS: Record<IslandSlotIndex, string> = {
-  0: UI_ICONS.dambana,
-  1: UI_ICONS.kayanuhan,
-  2: UI_ICONS.katubigan,
-  3: UI_ICONS.pamayanan,
-  4: UI_ICONS.aliwanan,
-};
 
 const TAB_ITEMS: ReadonlyArray<{
   id: DeckBuilderTab;
@@ -100,17 +92,7 @@ const TAB_ITEMS: ReadonlyArray<{
   { id: 'islands', label: 'Islands', quota: DECK_ISLAND_REQUIRED_COUNT, icon: UI_ICONS.dahon },
 ];
 
-type PreviewTarget =
-  | { kind: 'unit'; id: UnitId; title: string; subtitle: string }
-  | { kind: 'mythic'; id: MythicHeroId; title: string; subtitle: string }
-  | {
-      kind: 'equipment';
-      id: EquipmentCardId;
-      title: string;
-      subtitle: string;
-      effectLine: string;
-      compatibilityLabel: string;
-    };
+type PreviewTarget = CardPreviewTargetMeta;
 
 interface DeckGridSlot {
   slotIndex: number;
@@ -119,80 +101,6 @@ interface DeckGridSlot {
   cardId: BattleCardId | null;
 }
 
-function getPreviewForCardId(cardId: BattleCardId): PreviewTarget {
-  const toolDef = getSpecialCardDefinition('tool', cardId);
-  if (toolDef) {
-    return {
-      kind: 'equipment',
-      id: toolDef.id,
-      title: toolDef.name,
-      subtitle: `${toolDef.subtitle} · ${toolDef.cost} Pearls`,
-      effectLine: toolDef.effectLine,
-      compatibilityLabel: toolDef.compatibilityLabel,
-    };
-  }
-  const foodDef = getSpecialCardDefinition('food', cardId);
-  if (foodDef) {
-    return {
-      kind: 'equipment',
-      id: foodDef.id,
-      title: foodDef.name,
-      subtitle: `${foodDef.subtitle} · ${foodDef.cost} Pearls`,
-      effectLine: foodDef.effectLine,
-      compatibilityLabel: foodDef.compatibilityLabel,
-    };
-  }
-  const mythicDef = MYTHIC_HERO_DEFINITIONS.find((m) => m.id === cardId);
-  if (mythicDef) {
-    return {
-      kind: 'mythic',
-      id: mythicDef.id,
-      title: mythicDef.name,
-      subtitle: mythicDef.title,
-    };
-  }
-  const unitDef = getUnitDefinition(cardId as UnitId);
-  const profile = getUnitTacticalProfile(unitDef.id, 'allies');
-  return {
-    kind: 'unit',
-    id: unitDef.id,
-    title: profile.building ? `${unitDef.name} & ${profile.building.name}` : unitDef.name,
-    subtitle: profile.building
-      ? `${profile.building.passiveName} · ${profile.building.targeting}`
-      : unitDef.subtitle,
-  };
-}
-
-function getCardMetaDisplay(cardId: BattleCardId): {
-  name: string;
-  cost: number;
-  icon: string;
-} {
-  const toolDef = getSpecialCardDefinition('tool', cardId);
-  if (toolDef) {
-    return { name: toolDef.name, cost: toolDef.cost, icon: UI_ICONS.settings };
-  }
-  const foodDef = getSpecialCardDefinition('food', cardId);
-  if (foodDef) {
-    return { name: foodDef.name, cost: foodDef.cost, icon: UI_ICONS.canteen };
-  }
-  const mythicDef = MYTHIC_HERO_DEFINITIONS.find((m) => m.id === cardId);
-  if (mythicDef) {
-    const profile = getUnitTacticalProfile(mythicDef.id, 'allies');
-    return { name: mythicDef.name, cost: profile.stats.cost, icon: UI_ICONS.tarotRare };
-  }
-  const unitDef = getUnitDefinition(cardId as UnitId);
-  const profile = getUnitTacticalProfile(unitDef.id, 'allies');
-  const icon =
-    unitDef.unitClass === 'makers'
-      ? UI_ICONS.crafting
-      : unitDef.unitClass === 'frontiers'
-        ? UI_ICONS.shield
-        : unitDef.unitClass === 'weavers'
-          ? UI_ICONS.talino
-          : UI_ICONS.dahon;
-  return { name: unitDef.name, cost: profile.stats.cost, icon };
-}
 
 export const DeckView: React.FC<DeckViewProps> = ({
   settings,
@@ -223,7 +131,7 @@ export const DeckView: React.FC<DeckViewProps> = ({
     return ids;
   }, []);
 
-  const portraitUrls = useBattleCardPortraits(allCardIdsForPortraits);
+  const portraitUrls = useBattleCardPortraits(allCardIdsForPortraits, settings.qualityPreset);
 
   const allDeckCardIds = useMemo<readonly BattleCardId[]>(
     () => [
@@ -548,7 +456,7 @@ export const DeckView: React.FC<DeckViewProps> = ({
                   qualityPreset={settings.qualityPreset}
                   onInspectTopCard={(cardId) => {
                     playClickSfx(settings);
-                    setPreviewTarget(getPreviewForCardId(cardId));
+                    setPreviewTarget(getCardPreviewMeta(cardId));
                   }}
                 />
                 <span className="pointer-events-none absolute bottom-1 right-1.5 font-mono tabular-nums text-[9.5px] font-black text-[#FFFDF5] bg-[#382115]/80 px-1.5 py-0.5 rounded">
@@ -613,7 +521,7 @@ export const DeckView: React.FC<DeckViewProps> = ({
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#FFF0C7] border border-[#A55734] text-[11px] font-bold text-[#382115] hover:bg-[#FFE6EA] hover:border-[#C93B52] cursor-pointer"
                       >
                         <img
-                          src={ISLAND_ICONS[islIdx]}
+                          src={ISLAND_EMBLEM_ICONS[islIdx]}
                           alt=""
                           aria-hidden="true"
                           referrerPolicy="no-referrer"
@@ -677,7 +585,7 @@ export const DeckView: React.FC<DeckViewProps> = ({
 
                 const cardKey = getBattleCardClassKey(slot.cardId);
                 const cardStyle = getVoxelCardStyle(cardKey);
-                const meta = getCardMetaDisplay(slot.cardId);
+                const meta = getCardTileMeta(slot.cardId);
                 const portraitUrl = portraitUrls[slot.cardId];
 
                 return (
@@ -693,7 +601,7 @@ export const DeckView: React.FC<DeckViewProps> = ({
                       type="button"
                       onClick={() => {
                         playClickSfx(settings);
-                        setPreviewTarget(getPreviewForCardId(slot.cardId!));
+                        setPreviewTarget(getCardPreviewMeta(slot.cardId!));
                       }}
                       title={`${meta.name} — Click to inspect 3D model`}
                       className="flex-1 min-h-0 w-full flex flex-col items-center justify-between cursor-pointer text-left"
@@ -875,7 +783,7 @@ export const DeckView: React.FC<DeckViewProps> = ({
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
                             <img
-                              src={ISLAND_ICONS[island.index]}
+                              src={ISLAND_EMBLEM_ICONS[island.index]}
                               alt=""
                               aria-hidden="true"
                               referrerPolicy="no-referrer"

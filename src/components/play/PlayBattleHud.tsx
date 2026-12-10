@@ -11,7 +11,7 @@ import {
 import type { BattleCardId } from '../../game/equipment';
 import type { MythicHeroId } from '../../game/mythicHeroes';
 import type { GameSettings } from '../../game/types';
-import { UI_ICONS } from '../../game/uiIcons';
+import { ISLAND_EMBLEM_ICONS, UI_ICONS } from '../../game/uiIcons';
 import { getUnitTacticalProfile } from '../../game/unitTacticalCodex';
 import type { IslandSlotIndex } from '../../game/voxelWorld';
 
@@ -68,13 +68,6 @@ export function formatCountdownMmSs(totalSeconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-const ISLAND_EMBLEM_ICONS: readonly string[] = [
-  UI_ICONS.dambana,
-  UI_ICONS.kayanuhan,
-  UI_ICONS.katubigan,
-  UI_ICONS.pamayanan,
-  UI_ICONS.aliwanan,
-];
 
 const FORMATION_DOT_PRESETS: Record<SquadFormationId, readonly [number, number][]> = {
   three_front_one_back: [

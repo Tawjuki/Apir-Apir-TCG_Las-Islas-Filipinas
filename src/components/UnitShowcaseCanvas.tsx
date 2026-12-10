@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   SYSTEMA_TRIM_HEX,
   UNIT_CLASSES,
@@ -40,11 +39,15 @@ import {
   type EquipmentCardId,
 } from '../game/equipment';
 import {
-  detectSoftwareGl,
-  resolveRenderQualityProfile,
+  resolveRenderQuality,
   type RenderQualityProfile,
 } from '../game/qualityProfile';
 import type { QualityPreset } from '../game/types';
+import {
+  applyRoomEnvironment,
+  createConfiguredWebGLRenderer,
+  scheduleSoftwareGlAfterDraw,
+} from '../game/webglHelpers';
 
 interface UnitShowcaseCanvasProps {
   unitId?: UnitId;
@@ -135,7 +138,6 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
     renderer: THREE.WebGLRenderer;
-    isSoftwareGl: boolean;
     qualityProfile: RenderQualityProfile;
     activeKey: string | null;
     activeKind: 'unit' | 'mythic' | 'hand' | 'equipment';
@@ -158,33 +160,24 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareGl();
-    const qualityProfile = resolveRenderQualityProfile(qualityPreset, isSoftwareGl);
+    const qualityProfile = resolveRenderQuality(qualityPreset);
     const width = Math.max(320, container.clientWidth);
     const height = Math.max(280, container.clientHeight);
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: qualityProfile.antialias,
-        alpha: transparentStage,
-        powerPreference: 'high-performance',
-      });
-    } catch {
+    const maybeRenderer = createConfiguredWebGLRenderer({
+      qualityProfile,
+      alpha: transparentStage,
+      toneMappingExposure: 1.0,
+      size: { width, height },
+      clearColor: transparentStage ? 0x000000 : undefined,
+      clearAlpha: transparentStage ? 0 : undefined,
+    });
+    if (!maybeRenderer) {
       setContextLost(true);
       return;
     }
+    const renderer = maybeRenderer;
 
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
-    renderer.setPixelRatio(qualityProfile.getPixelRatio(window.devicePixelRatio || 1));
-    renderer.setSize(width, height);
-    if (transparentStage) {
-      renderer.setClearColor(0x000000, 0);
-    }
-    renderer.shadowMap.enabled = qualityProfile.shadowsEnabled;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -208,12 +201,7 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
       scene.fog = new THREE.FogExp2(0x0c1017, 0.014);
     }
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    const disposeEnv = applyRoomEnvironment(renderer, scene);
 
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 120);
     camera.position.set(2.4, 3.2, 6.8);
@@ -258,8 +246,7 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     bounceFillLight.position.set(-4.0, 1.6, 5.5);
     scene.add(bounceFillLight);
 
-    // Multi-part circular basalt display plinth (top flush at y = 0)
-    const disposables: Array<{ dispose: () => void }> = [envTarget];
+    const disposables: Array<{ dispose: () => void }> = [{ dispose: disposeEnv }];
     const track = <T extends { dispose: () => void }>(item: T): T => {
       disposables.push(item);
       return item;
@@ -351,7 +338,6 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
       camera,
       controls,
       renderer,
-      isSoftwareGl,
       qualityProfile,
       activeKey: null as string | null,
       activeKind: 'unit' as 'unit' | 'mythic' | 'hand' | 'equipment',
@@ -389,46 +375,23 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
 
     let disposed = false;
     let frameId = 0;
+    let startTimerId = 0;
+    let cancelAfterDraw: (() => void) | null = null;
     let lastTime = performance.now();
     let elapsed = 0;
     let buildingAnimTime = 0;
     let prevBuildingKey: string | null = null;
 
-    function afterDraw(cb: () => void) {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
-      if (!sync) {
-        frameId = window.setTimeout(cb, 80);
-        return;
-      }
-      gl.flush();
-      const poll = () => {
-        if (disposed) {
-          gl.deleteSync(sync);
-          return;
-        }
-        const status = gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (status === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
-    }
-
     function tick() {
       if (disposed) return;
       const now = performance.now();
-      const maxDt = isSoftwareGl ? 0.12 : 0.05;
-      const rawDt = Math.min(maxDt, Math.max(0.001, (now - lastTime) / 1000));
+      const rawDt = Math.min(qualityProfile.maxFrameDt, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       const dt = reducedMotionRef.current ? 0 : rawDt;
       elapsed += dt;
 
       if (state.transitionActive) {
-        if (isSoftwareGl || reducedMotionRef.current) {
+        if (qualityProfile.instantTransitions || reducedMotionRef.current) {
           camera.position.copy(state.desiredCamPos);
           controls.target.copy(state.desiredTarget);
           state.transitionActive = false;
@@ -446,12 +409,12 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
       }
 
       controls.autoRotate =
-        autoRotateRef.current && !reducedMotionRef.current && !isSoftwareGl;
+        autoRotateRef.current && !reducedMotionRef.current && !qualityProfile.isSoftwareGl;
       controls.autoRotateSpeed = 1.6;
       controls.update();
 
       if (state.activeUnit) {
-        if (autoRotateRef.current && !reducedMotionRef.current && isSoftwareGl) {
+        if (autoRotateRef.current && !reducedMotionRef.current && qualityProfile.isSoftwareGl) {
           const rotTarget = state.activeRootGroup ?? state.activeUnit.group;
           rotTarget.rotation.y += rawDt * 0.55;
         }
@@ -492,15 +455,15 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
 
       renderer.render(scene, camera);
 
-      if (isSoftwareGl) {
-        afterDraw(tick);
+      if (qualityProfile.useFenceSyncPacing) {
+        cancelAfterDraw = scheduleSoftwareGlAfterDraw(renderer, () => !disposed, tick);
       } else {
         frameId = requestAnimationFrame(tick);
       }
     }
 
-    if (isSoftwareGl) {
-      frameId = window.setTimeout(tick, 16);
+    if (qualityProfile.useFenceSyncPacing) {
+      startTimerId = window.setTimeout(tick, 16);
     } else {
       frameId = requestAnimationFrame(tick);
     }
@@ -508,7 +471,8 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
+      clearTimeout(startTimerId);
+      cancelAfterDraw?.();
       resizeObserver.disconnect();
       controls.removeEventListener('start', cancelTransition);
       controls.dispose();
@@ -841,7 +805,7 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
 
     state.desiredTarget.copy(_targetLook);
     state.desiredCamPos.copy(_targetPos);
-    if (state.isSoftwareGl || reducedMotionRef.current) {
+    if (state.qualityProfile.instantTransitions || reducedMotionRef.current) {
       state.camera.position.copy(_targetPos);
       state.controls.target.copy(_targetLook);
       state.controls.update();
