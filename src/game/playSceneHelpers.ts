@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { detectSoftwareGl } from './qualityProfile';
 import type { ProjectileKind } from './units';
 import { buildOptimizedVoxelWorldMeshes, type OptimizedVoxelWorldMeshes } from './voxelMeshOptimizer';
 import { DEPLOYMENT_GROUND_Y, type LaneDeploymentZone, type VoxelInstance, type VoxelWorldData } from './voxelWorld';
@@ -218,20 +219,7 @@ export function setProjectileDimensions(
   }
 }
 
-export function detectSoftwareGl(): boolean {
-  try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
+export { detectSoftwareGl };
 
 export function createFiveFaceBoxGeometry(): THREE.BoxGeometry {
   const geo = new THREE.BoxGeometry(1, 1, 1);

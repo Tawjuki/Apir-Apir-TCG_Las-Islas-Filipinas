@@ -97,6 +97,9 @@ export function createMythicHeroLakapati(
     emissiveBaseIntensity: 1.28,
     emissivePulseAmp: 0.2,
     emissivePulseSpeed: 2.6,
+    locomotionMode: 'malong',
+    attackStyle: 'sheafCast',
+    beatPeaks: [0.48],
 
     buildPelvis: () => {
       const grid = new VoxelSculptGrid();
@@ -531,10 +534,14 @@ export function createMythicHeroLakapati(
       const clothPreset = SECONDARY_SPRING_PRESETS.flowingCloth;
 
       return {
-        onAnimate: (dt, elapsed) => {
-          jarBlossom.rotation.y = elapsed * 0.95;
+        onAnimate: (dt, elapsed, motion) => {
+          const strikeBoost = motion?.attackStrike ?? 0;
+          const defeatDrop = motion?.defeatDrop ?? 0;
+          const windBack = motion?.windBackBoost ?? 0;
+
+          jarBlossom.rotation.y = elapsed * 0.95 * (1 - defeatDrop * 0.7);
           jarBlossom.position.y = (1.0 + Math.sin(elapsed * 2.4) * 0.3) * U;
-          const bloomOpen = 1 + Math.sin(elapsed * 2.8) * 0.08;
+          const bloomOpen = (1 + Math.sin(elapsed * 2.8) * 0.08 + strikeBoost * 0.2) * (1 - defeatDrop * 0.35);
           jarBlossom.scale.set(bloomOpen, 1 - Math.sin(elapsed * 2.8) * 0.04, bloomOpen);
 
           for (let i = 0; i < jarSpores.length; i++) {
@@ -543,7 +550,7 @@ export function createMythicHeroLakapati(
             const ang = s.baseAng + phase * Math.PI * 2.0;
             const rad = (4.8 + Math.sin(phase * Math.PI) * 0.6) * U;
             const life = Math.sin(phase * Math.PI);
-            s.node.visible = life > 0.08;
+            s.node.visible = life > 0.08 && defeatDrop < 0.7;
             if (s.node.visible) {
               s.node.position.set(
                 Math.cos(ang) * rad,
@@ -551,7 +558,7 @@ export function createMythicHeroLakapati(
                 Math.sin(ang) * rad
               );
               s.node.rotation.y = -ang;
-              s.node.scale.setScalar(0.55 + life * 0.45);
+              s.node.scale.setScalar((0.55 + life * 0.45) * (1 + strikeBoost * 0.3));
             }
           }
 
@@ -565,7 +572,7 @@ export function createMythicHeroLakapati(
               Math.sin(ang) * rad
             );
             m.node.rotation.y = -ang;
-            const twinkle = 0.72 + Math.sin(elapsed * 4.5 + i * 1.8) * 0.25;
+            const twinkle = (0.72 + Math.sin(elapsed * 4.5 + i * 1.8) * 0.25 + strikeBoost * 0.35) * (1 - defeatDrop * 0.65);
             m.node.scale.setScalar(twinkle);
           }
 
@@ -574,7 +581,7 @@ export function createMythicHeroLakapati(
           stepSpring2D(
             sashSpring,
             dt,
-            tiltSample.x + windSample.windX * 0.1 * clothPreset.windScale,
+            tiltSample.x + windSample.windX * 0.1 * clothPreset.windScale + windBack * 0.4,
             tiltSample.z + windSample.windZ * 0.09 * clothPreset.windScale,
             0,
             0,
@@ -586,7 +593,7 @@ export function createMythicHeroLakapati(
           stepSpring2D(
             shawlSpring,
             dt,
-            0.03 + windSample.windX * 0.08 * clothPreset.windScale + Math.sin(elapsed * 1.9) * 0.025,
+            0.03 + windBack * 0.8 + windSample.windX * 0.08 * clothPreset.windScale + Math.sin(elapsed * 1.9) * 0.025,
             tiltSample.z * 0.5 + windSample.windZ * 0.05 * clothPreset.windScale,
             0,
             0,

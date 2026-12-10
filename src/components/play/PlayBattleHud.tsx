@@ -8,6 +8,7 @@ import {
   type LaneBattleHudSnapshot,
   type SquadFormationId,
 } from '../../game/laneBattle';
+import type { BattleCardId } from '../../game/equipment';
 import type { MythicHeroId } from '../../game/mythicHeroes';
 import type { GameSettings } from '../../game/types';
 import { UI_ICONS } from '../../game/uiIcons';
@@ -167,6 +168,7 @@ interface PlayBattleHudProps {
   shopOpen?: boolean;
   phygitalOverlay?: boolean;
   settings: GameSettings;
+  portraitUrls?: Partial<Record<BattleCardId, string>>;
   armedMythicSkill?: ArmedMythicTargetStep | null;
   onFinishPlayerPrep: () => void;
   onTogglePause: () => void;
@@ -186,6 +188,7 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
   shopOpen = false,
   phygitalOverlay = false,
   settings,
+  portraitUrls,
   armedMythicSkill = null,
   onFinishPlayerPrep,
   onTogglePause,
@@ -238,50 +241,81 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
         ? 'Shop'
         : 'Prep'
       : battleHud.phase === 'ai_prep'
-        ? 'Enemy Prep'
+        ? 'Enemy'
         : battleHud.phase === 'battle'
           ? 'Battle'
           : 'Done';
 
   const phaseDetail =
     battleHud.phase === 'player_prep'
-      ? formatCountdownMmSs(battleHud.prepSecLeft)
+      ? String(Math.max(0, battleHud.prepSecLeft))
       : battleHud.phase === 'battle'
         ? `${battleHud.alliesAlive}v${battleHud.enemiesAlive}`
         : battleHud.phase === 'ai_prep'
           ? '...'
-          : 'Ended';
+          : 'End';
+
+  const battleProfiles = battleHud.battleUnitProfiles ?? [];
+  const showBattleUnitProfiles =
+    battleHud.phase === 'battle' &&
+    !inspectingCharacter &&
+    battleHud.outcome === 'ongoing' &&
+    battleProfiles.length > 0;
 
   return (
     <>
-      {/* Top-Center HUD: Icon Backdrop + Amount/Title/Word In Front */}
+      {/* Top-Center HUD: 3-Page Spiral Notebook + Economy + Action Controls */}
       <div className="flex flex-col items-center gap-1.5 pointer-events-none">
         <div
           data-testid="lane-battle-hud"
           className={`pointer-events-auto ${
             phygitalOverlay
-              ? 'flex flex-wrap items-center justify-center gap-3'
-              : `${inspectingCharacter ? 'hidden lg:flex' : 'hidden md:flex'} items-center gap-3.5`
+              ? 'flex flex-wrap items-center justify-center gap-2.5'
+              : `${inspectingCharacter ? 'hidden lg:flex' : 'hidden md:flex'} items-center gap-3`
           }`}
         >
-          {/* Round / Stage / Timer Backdrop HUD */}
+          {/* Round / Stage / Timer 3-Page Spiral Notebook HUD */}
           <div
             data-testid="turn-phase-hud"
-            className="relative w-[158px] h-[52px] flex flex-col items-center justify-center select-none shrink-0"
+            aria-label={`Round ${battleHud.round}, Stage ${phaseWord}, Timer ${phaseDetail}`}
+            className="relative w-[248px] sm:w-[282px] h-[80px] sm:h-[91px] overflow-hidden select-none shrink-0"
           >
             <img
               src={UI_ICONS.roundStageTimerHud}
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_3px_6px_rgba(32,16,8,0.45)] pointer-events-none"
+              className="absolute left-0 w-full h-auto max-w-none pointer-events-none drop-shadow-[0_3px_6px_rgba(32,16,8,0.4)]"
+              style={{ top: '-109%' }}
             />
-            <span className="relative z-10 font-display text-[11px] font-extrabold uppercase tracking-wider text-[#FFFDF5] leading-none [text-shadow:0_1px_2px_rgba(24,10,4,0.95)] whitespace-nowrap">
-              R{battleHud.round} · {phaseWord}
-            </span>
-            <span className="relative z-10 mt-0.5 font-mono tabular-nums text-xs font-black text-[#FFE999] leading-none [text-shadow:0_1px_2px_rgba(24,10,4,0.95)] whitespace-nowrap">
-              {phaseDetail}
-            </span>
+            <div className="relative z-10 w-full h-full grid grid-cols-3 items-center pl-[9.5%] pr-[10.5%] pt-[2px]">
+              <div className="flex flex-col items-center justify-center text-center min-w-0">
+                <span className="font-mono tabular-nums text-base sm:text-lg font-black text-[#2A180F] leading-none">
+                  {battleHud.round}
+                </span>
+                <span className="mt-1 font-display text-[8.5px] sm:text-[9.5px] font-extrabold uppercase tracking-wider text-[#4A2A17] leading-none whitespace-nowrap">
+                  ROUND
+                </span>
+              </div>
+
+              <div className="flex flex-col items-center justify-center text-center min-w-0">
+                <span className="font-display text-[11px] sm:text-xs font-black uppercase tracking-tight text-[#2A180F] leading-none whitespace-nowrap">
+                  {phaseWord}
+                </span>
+                <span className="mt-1.5 font-display text-[8.5px] sm:text-[9.5px] font-extrabold uppercase tracking-wider text-[#4A2A17] leading-none whitespace-nowrap">
+                  STAGE
+                </span>
+              </div>
+
+              <div className="flex flex-col items-center justify-center text-center min-w-0">
+                <span className="font-mono tabular-nums text-base sm:text-lg font-black text-[#2A180F] leading-none whitespace-nowrap">
+                  {phaseDetail}
+                </span>
+                <span className="mt-1 font-display text-[8.5px] sm:text-[9.5px] font-extrabold uppercase tracking-wider text-[#4A2A17] leading-none whitespace-nowrap">
+                  TIMER
+                </span>
+              </div>
+            </div>
           </div>
 
           {/* Pesos Icon Backdrop + Amount In Front */}
@@ -501,6 +535,92 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
               />
               <ChevronRight className="relative z-10 w-3.5 h-3.5 text-[#FFFDF5] drop-shadow-[0_1px_2px_rgba(24,10,4,0.95)]" />
             </button>
+          </div>
+        )}
+
+        {/* Battle Unit Profiles Row (Name -> Circular Portrait + Team Dot -> HP Bar) */}
+        {showBattleUnitProfiles && (
+          <div
+            data-testid="battle-unit-profiles"
+            aria-label="Active battle unit profiles"
+            className="pointer-events-none flex flex-wrap items-start justify-center gap-2.5 sm:gap-3.5 max-w-[min(92vw,760px)] pt-0.5 select-none"
+          >
+            {battleProfiles.map((unit) => {
+              const portraitUrl = portraitUrls?.[unit.unitId];
+              const isAllies = unit.faction === 'allies';
+              const isDefeated = unit.hp <= 0;
+              const hpPct = Math.max(0, Math.min(100, (unit.hp / unit.maxHp) * 100));
+
+              return (
+                <div
+                  key={unit.uid}
+                  data-testid={`battle-unit-profile-${unit.uid}`}
+                  className={`flex flex-col items-center gap-0.5 transition-opacity duration-200 ${
+                    isDefeated ? 'opacity-45 grayscale' : 'opacity-100'
+                  }`}
+                >
+                  <span className="font-display text-[10.5px] sm:text-[11px] font-extrabold text-[#2A180F] leading-none text-center truncate max-w-[74px] [text-shadow:0_1px_0_rgba(255,249,232,0.95),0_0_5px_rgba(255,249,232,0.9)]">
+                    {unit.name}
+                  </span>
+
+                  <div className="relative w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center shrink-0">
+                    <div
+                      className={`w-[78%] h-[78%] rounded-full overflow-hidden border border-[#5B351A]/45 flex items-center justify-center ${
+                        isAllies ? 'bg-[#DCEBF8]' : 'bg-[#F8DFD9]'
+                      }`}
+                    >
+                      {portraitUrl ? (
+                        <img
+                          src={portraitUrl}
+                          alt={unit.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover object-top scale-125"
+                        />
+                      ) : (
+                        <span className="font-display text-sm font-black text-[#382115]">
+                          {unit.name.slice(0, 1)}
+                        </span>
+                      )}
+                    </div>
+                    <img
+                      src={UI_ICONS.profileBorder}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      className={`pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_2px_4px_rgba(32,16,8,0.45)] ${
+                        isAllies ? '' : 'hue-rotate-[325deg] saturate-125'
+                      }`}
+                    />
+                    <span
+                      aria-label={isAllies ? 'Allies' : 'Systema'}
+                      className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-white shadow-xs ${
+                        isAllies ? 'bg-[#2F7DD1]' : 'bg-[#E0533C]'
+                      }`}
+                    />
+                  </div>
+
+                  {/* HP Bar + Tabular HP Value Below */}
+                  <div
+                    role="progressbar"
+                    aria-label={`${unit.name} HP`}
+                    aria-valuemin={0}
+                    aria-valuemax={unit.maxHp}
+                    aria-valuenow={unit.hp}
+                    className="w-13 sm:w-15 h-2 rounded-full bg-[#382115]/90 border border-[#FFF8E6]/85 overflow-hidden shadow-xs"
+                  >
+                    <div
+                      className={`h-full transition-[width] duration-150 ${
+                        isAllies ? 'bg-[#3DB868]' : 'bg-[#E0533C]'
+                      }`}
+                      style={{ width: `${hpPct}%` }}
+                    />
+                  </div>
+                  <span className="font-mono tabular-nums text-[9.5px] font-extrabold text-[#2A180F] leading-none [text-shadow:0_1px_0_rgba(255,249,232,0.95),0_0_4px_rgba(255,249,232,0.9)]">
+                    {unit.hp}/{unit.maxHp}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

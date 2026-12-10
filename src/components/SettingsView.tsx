@@ -11,6 +11,13 @@ import {
   type CameraResolutionPreset,
 } from '../game/cameraStream';
 import { UI_ICONS } from '../game/uiIcons';
+import {
+  scanVideoFrameForCardArucoMarkers,
+  type DetectedCardArucoMarker,
+} from '../game/arucoDetector';
+import { derivePhygitalCardPoolFromPlayerDeck, loadPlayerDeck } from '../game/deck';
+import { resolveRenderQuality } from '../game/qualityProfile';
+import { ArucoCardMeshOverlay } from './play/ArucoCardMeshOverlay';
 import type { GameSettings, QualityPreset } from '../game/types';
 
 interface SettingsViewProps {
@@ -42,6 +49,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mirrorCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const detectedCardMarkersRef = useRef<DetectedCardArucoMarker[]>([]);
+  const phygitalCardPool = React.useMemo(
+    () => derivePhygitalCardPoolFromPlayerDeck(loadPlayerDeck()),
+    []
+  );
 
   const qualityPreset: QualityPreset = settings.qualityPreset === 'low' ? 'low' : 'high';
 
@@ -55,6 +67,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    detectedCardMarkersRef.current = [];
     setCameraActive(false);
     setGreenSignalDetected(false);
   }, []);
@@ -76,8 +89,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     vid.srcObject = streamRef.current;
     void vid.play().catch(() => {});
 
+    const scanMaxDim = resolveRenderQuality(qualityPreset).arScanMaxDim;
     let greenStreak = 0;
+    let tick = 0;
     const timer = window.setInterval(() => {
+      tick += 1;
+      if (vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+        detectedCardMarkersRef.current = scanVideoFrameForCardArucoMarkers(vid, scanMaxDim);
+      }
+      if (tick % 2 !== 0) return;
       const health = sampleVideoFrameHealth(vid);
       if (!health) return;
       if (health.isUniformGreen) {
@@ -87,9 +107,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         greenStreak = 0;
         setGreenSignalDetected(false);
       }
-    }, 220);
-    return () => window.clearInterval(timer);
-  }, [cameraActive, streamVersion]);
+    }, 110);
+    return () => {
+      window.clearInterval(timer);
+      detectedCardMarkersRef.current = [];
+    };
+  }, [cameraActive, streamVersion, qualityPreset]);
 
   useEffect(() => {
     if (!cameraActive || !canvasMirror) return;
@@ -158,76 +181,104 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <main className="min-h-screen w-full crayon-backdrop text-[#382115] px-6 sm:px-10 py-6">
-      <div className="max-w-3xl mx-auto">
-        <div className="flex items-center justify-between gap-4 pb-4 border-b-2 border-[#D9B189]">
-          <div className="flex items-center gap-3.5">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-modal-title"
+      onClick={() => {
+        playClickSfx(settings);
+        onBack();
+      }}
+      className="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 storybook-overlay-backdrop"
+    >
+      <main
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl max-h-[84dvh] flex flex-col overflow-hidden storybook-overlay-panel text-[#382115]"
+      >
+        <header className="storybook-overlay-header px-4 sm:px-5 py-3 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-[#FFFDF5] border-2 border-[#8A4E24] flex items-center justify-center shrink-0">
+              <img src={UI_ICONS.settings} alt="" aria-hidden="true" className="w-5 h-5 object-contain" />
+            </span>
+            <h1
+              id="settings-modal-title"
+              className="font-display text-lg sm:text-xl font-extrabold tracking-wide text-[#382115] truncate"
+            >
+              Settings
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {statusMessage && (
+              <p
+                role="status"
+                className="hidden sm:block rounded-lg bg-[#FFFDF5] border border-[#8A4E24] px-2.5 py-1 text-[11px] font-semibold text-[#5C3110] max-w-[200px] truncate"
+              >
+                {statusMessage}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => {
                 playClickSfx(settings);
                 onBack();
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl crayon-btn-secondary text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="storybook-btn-back inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ArrowLeft className="w-4 h-4" />
-              Back to Menu
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back
             </button>
-            <div className="flex items-center gap-2.5">
-              <img src={UI_ICONS.settings} alt="" aria-hidden="true" className="w-8 h-8 object-contain" />
-              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#382115]">
-                Settings
-              </h1>
-            </div>
           </div>
+        </header>
 
+        <div className="flex-1 min-h-0 overflow-y-auto storybook-lined-paper p-4 sm:p-5 space-y-4">
           {statusMessage && (
             <p
               role="status"
-              className="rounded-lg bg-[#FFF2C9] border border-[#C88844] px-3 py-1 text-xs font-semibold text-[#5C3110]"
+              className="sm:hidden rounded-lg bg-[#FFF2C9] border border-[#C88844] px-3 py-1.5 text-xs font-semibold text-[#5C3110]"
             >
               {statusMessage}
             </p>
           )}
-        </div>
 
-        <div className="mt-6 space-y-5">
           {/* Audio Section */}
-          <section className="p-5 rounded-2xl crayon-paper space-y-4">
+          <section className="storybook-section p-4 space-y-3.5">
             <div className="flex items-center gap-2">
-              <img src={UI_ICONS.talino} alt="" aria-hidden="true" className="w-6 h-6 object-contain" />
-              <h2 className="font-display text-lg font-bold text-[#382115]">Audio</h2>
+              <img src={UI_ICONS.talino} alt="" aria-hidden="true" className="w-5 h-5 object-contain" />
+              <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#7A441D]">
+                Audio
+              </h2>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <label htmlFor="master-volume" className="text-sm font-semibold text-[#382115]">
-                  Master Volume
-                </label>
-                <p className="text-xs text-[#6B4736] mt-0.5">
-                  Adjust interface and menu audio level.
-                </p>
-              </div>
-              <div className="flex items-center gap-4 min-w-[220px]">
-                <input
-                  id="master-volume"
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={settings.masterVolume}
-                  onChange={(e) => patch({ masterVolume: Number(e.target.value) })}
-                  className="w-full accent-[#C67B28] cursor-pointer"
-                />
-                <span className="font-mono tabular-nums text-sm font-bold w-12 text-right text-[#8A4414]">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <label htmlFor="master-volume" className="text-sm font-bold text-[#382115]">
+                    Master Volume
+                  </label>
+                  <p className="text-xs text-[#6B4736]">
+                    Adjust interface and menu audio level.
+                  </p>
+                </div>
+                <span className="font-mono tabular-nums text-xs font-extrabold text-[#B84A27] shrink-0">
                   {settings.masterVolume}%
                 </span>
               </div>
+              <input
+                id="master-volume"
+                type="range"
+                min={0}
+                max={100}
+                value={settings.masterVolume}
+                onChange={(e) => patch({ masterVolume: Number(e.target.value) })}
+                className="w-full accent-[#E0533C] cursor-pointer"
+              />
             </div>
 
-            <div className="pt-3.5 border-t border-[#E5C6A4] flex items-center justify-between gap-4">
+            <div className="pt-3 border-t border-[#E5C6A4] flex items-center justify-between gap-4">
               <div>
-                <span className="text-sm font-semibold text-[#382115]">Sound Effects</span>
-                <p className="text-xs text-[#6B4736] mt-0.5">
+                <span className="text-sm font-bold text-[#382115]">Sound Effects</span>
+                <p className="text-xs text-[#6B4736]">
                   Menu navigation and confirmation cues.
                 </p>
               </div>
@@ -243,30 +294,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     playClickSfx({ ...settings, sfxEnabled: true });
                   }
                 }}
-                className={`px-4 py-2 min-h-[40px] rounded-xl text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  settings.sfxEnabled
-                    ? 'crayon-btn-primary'
-                    : 'crayon-btn-secondary text-[#6B4736]'
+                className={`relative inline-flex h-7 w-12 items-center rounded-full border-2 border-[#8A4E24] transition-colors cursor-pointer shrink-0 ${
+                  settings.sfxEnabled ? 'bg-[#E0533C]' : 'bg-[#EAD6B8]'
                 }`}
               >
-                {settings.sfxEnabled ? 'Enabled' : 'Muted'}
+                <span
+                  className={`inline-block h-5 w-5 rounded-full bg-[#FFFDF5] shadow-xs transition-transform ${
+                    settings.sfxEnabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                  }`}
+                />
               </button>
             </div>
           </section>
 
           {/* Display & Accessibility */}
-          <section className="p-5 rounded-2xl crayon-paper space-y-4">
+          <section className="storybook-section p-4 space-y-3.5">
             <div className="flex items-center gap-2">
-              <img src={UI_ICONS.recipes} alt="" aria-hidden="true" className="w-6 h-6 object-contain" />
-              <h2 className="font-display text-lg font-bold text-[#382115]">
-                Display &amp; Accessibility
+              <img src={UI_ICONS.recipes} alt="" aria-hidden="true" className="w-5 h-5 object-contain" />
+              <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#7A441D]">
+                Graphics &amp; Performance
               </h2>
             </div>
 
             <div className="flex items-center justify-between gap-4">
               <div>
-                <span className="text-sm font-semibold text-[#382115]">Reduced Motion</span>
-                <p className="text-xs text-[#6B4736] mt-0.5">
+                <span className="text-sm font-bold text-[#382115]">Reduced Motion</span>
+                <p className="text-xs text-[#6B4736]">
                   Minimize menu transitions and hover motion.
                 </p>
               </div>
@@ -279,26 +332,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   playClickSfx(settings);
                   patch({ reducedMotion: !settings.reducedMotion });
                 }}
-                className={`px-4 py-2 min-h-[40px] rounded-xl text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  settings.reducedMotion
-                    ? 'crayon-btn-primary'
-                    : 'crayon-btn-secondary text-[#6B4736]'
+                className={`relative inline-flex h-7 w-12 items-center rounded-full border-2 border-[#8A4E24] transition-colors cursor-pointer shrink-0 ${
+                  settings.reducedMotion ? 'bg-[#E0533C]' : 'bg-[#EAD6B8]'
                 }`}
               >
-                {settings.reducedMotion ? 'Reduced' : 'Standard'}
+                <span
+                  className={`inline-block h-5 w-5 rounded-full bg-[#FFFDF5] shadow-xs transition-transform ${
+                    settings.reducedMotion ? 'translate-x-5.5' : 'translate-x-0.5'
+                  }`}
+                />
               </button>
             </div>
 
-            <div className="pt-3.5 border-t border-[#E5C6A4] flex items-center justify-between gap-4">
+            <div className="pt-3 border-t border-[#E5C6A4] space-y-2">
               <div>
-                <span className="text-sm font-semibold text-[#382115]">
+                <span className="text-sm font-bold text-[#382115]">
                   3D Graphics Quality (Low / High)
                 </span>
-                <p className="text-xs text-[#6B4736] mt-0.5">
-                  Low reduces shadows, DPR, and crowd LOD budgets; High enables full visual fidelity.
+                <p className="text-xs text-[#6B4736]">
+                  Low reduces shadows, DPR, and crowd LOD; High enables full fidelity.
                 </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="grid grid-cols-2 gap-2.5">
                 {(['low', 'high'] as const).map((tier) => (
                   <button
                     key={tier}
@@ -308,13 +363,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       playClickSfx(settings);
                       patch({ qualityPreset: tier });
                     }}
-                    className={`px-4 py-2 min-h-[40px] rounded-xl text-sm font-bold capitalize transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`px-3.5 py-2 min-h-[40px] rounded-xl text-left border-2 transition-colors cursor-pointer ${
                       qualityPreset === tier
-                        ? 'crayon-btn-primary'
-                        : 'crayon-btn-secondary text-[#6B4736]'
+                        ? 'bg-[#FFEEC0] border-[#D48A28] text-[#382115] shadow-[0_2px_0_rgba(165,87,52,0.25)]'
+                        : 'bg-[#FFFDF6] border-[#D8B48C] text-[#6B4736] hover:border-[#A55734]'
                     }`}
                   >
-                    {tier}
+                    <div className="text-xs font-extrabold capitalize">{tier}</div>
+                    <div className="text-[11px] text-[#7A5138]">
+                      {tier === 'low' ? 'No 3D shadows · 1x ratio' : 'Soft shadows · Full detail'}
+                    </div>
                   </button>
                 ))}
               </div>
@@ -322,17 +380,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
 
           {/* Player Account */}
-          <section className="p-5 rounded-2xl crayon-paper flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-start gap-2.5">
-              <img src={UI_ICONS.story} alt="" aria-hidden="true" className="w-6 h-6 object-contain mt-0.5 shrink-0" />
-              <div>
-                <h2 className="font-display text-lg font-bold text-[#382115]">
+          <section className="storybook-section p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <img src={UI_ICONS.story} alt="" aria-hidden="true" className="w-5 h-5 object-contain mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#7A441D]">
                   Player Account
                 </h2>
                 <p className="text-xs text-[#6B4736] mt-0.5">
                   {user && profile
                     ? `Signed in as ${profile.displayName} (${profile.wins}W · ${profile.losses}L)`
-                    : 'Sign in with Google to save multiplayer progress and display your top profile.'}
+                    : 'Sign in with Google to save multiplayer progress.'}
                 </p>
               </div>
             </div>
@@ -344,7 +402,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   playClickSfx(settings);
                   void signOutAccount();
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-sm font-semibold bg-[#FFE6EA] text-[#7A1E2E] border-2 border-[#D45B6E] hover:bg-[#FFD6DD] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-[#FFE6EA] text-[#7A1E2E] border-2 border-[#D45B6E] hover:bg-[#FFD6DD] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
               >
                 Sign Out
               </button>
@@ -356,7 +414,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   playClickSfx(settings);
                   void signInWithGoogle();
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-sm font-bold crayon-btn-primary transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold crayon-btn-primary transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
               >
                 <img src={UI_ICONS.story} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
                 Log In / Sign Up
@@ -365,16 +423,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
 
           {/* Phygital Corner Markers & Computer Camera */}
-          <section className="p-5 rounded-2xl crayon-paper space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+          <section className="storybook-section p-4 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
-                <img src={UI_ICONS.qr} alt="" aria-hidden="true" className="w-6 h-6 object-contain mt-0.5 shrink-0" />
+                <img src={UI_ICONS.qr} alt="" aria-hidden="true" className="w-5 h-5 object-contain mt-0.5 shrink-0" />
                 <div>
-                  <h2 className="font-display text-lg font-bold text-[#382115]">
-                    Phygital Board Markers &amp; Camera
+                  <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#7A441D]">
+                    Phygital Markers &amp; Camera
                   </h2>
                   <p className="text-xs text-[#6B4736] mt-0.5">
-                    Pin the four corner ArUco markers on the battle screen or test your computer camera for card scanning.
+                    Pin corner ArUco markers or test your computer camera.
                   </p>
                 </div>
               </div>
@@ -385,21 +443,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     playClickSfx(settings);
                     onOpenArucoMarkers();
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-sm font-semibold crayon-btn-secondary transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-bold crayon-btn-secondary transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <img src={UI_ICONS.qr} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
-                  Open Board Markers
+                  <img src={UI_ICONS.qr} alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
+                  Board Markers
                 </button>
               )}
             </div>
 
-            <div className="pt-3.5 border-t border-[#E5C6A4] flex items-center justify-between gap-4">
+            <div className="pt-3 border-t border-[#E5C6A4] flex items-center justify-between gap-4">
               <div>
-                <span className="text-sm font-semibold text-[#382115]">
+                <span className="text-sm font-bold text-[#382115]">
                   Show Corner Markers on Play Screen
                 </span>
-                <p className="text-xs text-[#6B4736] mt-0.5">
-                  Displays Left Up (0), Left Down (1), Right Down (2), and Right Up (3) markers in screen corners.
+                <p className="text-xs text-[#6B4736]">
+                  Displays markers 0–3 in screen corners during battle.
                 </p>
               </div>
               <button
@@ -411,24 +469,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   playClickSfx(settings);
                   patch({ showCornerMarkers: !settings.showCornerMarkers });
                 }}
-                className={`px-4 py-2 min-h-[40px] rounded-xl text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  settings.showCornerMarkers
-                    ? 'crayon-btn-primary'
-                    : 'crayon-btn-secondary text-[#6B4736]'
+                className={`relative inline-flex h-7 w-12 items-center rounded-full border-2 border-[#8A4E24] transition-colors cursor-pointer shrink-0 ${
+                  settings.showCornerMarkers ? 'bg-[#E0533C]' : 'bg-[#EAD6B8]'
                 }`}
               >
-                {settings.showCornerMarkers ? 'Visible' : 'Hidden'}
+                <span
+                  className={`inline-block h-5 w-5 rounded-full bg-[#FFFDF5] shadow-xs transition-transform ${
+                    settings.showCornerMarkers ? 'translate-x-5.5' : 'translate-x-0.5'
+                  }`}
+                />
               </button>
             </div>
 
-            <div className="pt-3.5 border-t border-[#E5C6A4] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="pt-3 border-t border-[#E5C6A4] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <span className="text-sm font-semibold text-[#382115]">
+                  <span className="text-sm font-bold text-[#382115]">
                     Computer Camera Access
                   </span>
-                  <p className="text-xs text-[#6B4736] mt-0.5">
-                    Grant and preview your computer webcam for physical card scanning and tracking.
+                  <p className="text-xs text-[#6B4736]">
+                    Test your webcam for physical card scanning.
                   </p>
                 </div>
                 <button
@@ -443,18 +503,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       void startCameraStream();
                     }
                   }}
-                  className={`inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[38px] rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
                     cameraActive
                       ? 'bg-[#FFE6EA] text-[#7A1E2E] border-2 border-[#D45B6E] hover:bg-[#FFD6DD]'
                       : 'crayon-btn-primary'
                   }`}
                 >
                   {cameraActive ? (
-                    <VideoOff className="w-4 h-4" />
+                    <VideoOff className="w-3.5 h-3.5" />
                   ) : (
-                    <img src={UI_ICONS.ar} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
+                    <img src={UI_ICONS.ar} alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
                   )}
-                  {cameraBusy ? 'Starting...' : cameraActive ? 'Stop Camera' : 'Enable & Test Camera'}
+                  {cameraBusy ? 'Starting...' : cameraActive ? 'Stop Camera' : 'Test Camera'}
                 </button>
               </div>
 
@@ -465,7 +525,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
 
               {cameraDevices.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor="camera-device-select" className="text-xs font-semibold text-[#6B4736]">
                     Camera Device
                   </label>
@@ -479,7 +539,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         void startCameraStream(nextId);
                       }
                     }}
-                    className="px-3 py-2 min-h-[40px] rounded-xl crayon-input text-xs max-w-[260px]"
+                    className="px-2.5 py-1.5 min-h-[36px] rounded-xl crayon-input text-xs max-w-[240px]"
                   >
                     {!settings.preferredCameraId && (
                       <option value="">Default System Camera</option>
@@ -539,7 +599,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               {cameraActive && (
-                <div className="relative w-full aspect-video max-h-[260px] rounded-xl overflow-hidden border-2 border-[#BA7C4A] bg-[#1F150E]">
+                <div className="relative w-full aspect-video max-h-[220px] rounded-xl overflow-hidden border-2 border-[#BA7C4A] bg-[#1F150E]">
                   <video
                     ref={videoRef}
                     autoPlay
@@ -556,32 +616,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       className="pointer-events-none absolute inset-0 w-full h-full object-cover"
                     />
                   )}
+                  <div className="pointer-events-none absolute inset-0 z-10">
+                    <ArucoCardMeshOverlay
+                      videoRef={videoRef}
+                      fit="cover"
+                      markersRef={detectedCardMarkersRef}
+                      cardPool={phygitalCardPool}
+                      reducedMotion={settings.reducedMotion}
+                      qualityPreset={qualityPreset}
+                    />
+                  </div>
                 </div>
               )}
 
               {cameraActive && greenSignalDetected && (
                 <p role="status" className="text-xs font-medium text-[#7A4B2B]">
                   Solid green video signal detected (common with DroidCam). Verify the DroidCam PC
-                  client is connected, switch between DroidCam Source 2 / Source 3 above, or click
-                  640×480 / Canvas Safe Render.
+                  client is connected, switch source above, or click 640×480 / Canvas Safe Render.
                 </p>
               )}
             </div>
           </section>
 
           {/* Save Data & Defaults */}
-          <section className="p-5 rounded-2xl crayon-paper flex flex-wrap items-center justify-between gap-4">
+          <section className="storybook-section p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
-              <img src={UI_ICONS.fortuneBoxClosed} alt="" aria-hidden="true" className="w-6 h-6 object-contain mt-0.5 shrink-0" />
+              <img src={UI_ICONS.fortuneBoxClosed} alt="" aria-hidden="true" className="w-5 h-5 object-contain mt-0.5 shrink-0" />
               <div>
                 <h2 className="text-sm font-bold text-[#382115]">Save Data &amp; Defaults</h2>
-                <p className="text-xs text-[#6B4736] mt-0.5">
+                <p className="text-xs text-[#6B4736]">
                   Restore default preferences or reset your local collection.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
@@ -589,7 +658,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onUpdateSettings({ ...DEFAULT_SETTINGS });
                   setStatusMessage('Restored default settings.');
                 }}
-                className="px-4 py-2 min-h-[40px] rounded-xl text-sm font-semibold crayon-btn-secondary transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold crayon-btn-secondary transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Restore Defaults
               </button>
@@ -601,7 +670,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     playClickSfx(settings);
                     setConfirmReset(true);
                   }}
-                  className="px-4 py-2 min-h-[40px] rounded-xl text-sm font-semibold bg-[#FFE6EA] text-[#7A1E2E] border-2 border-[#D45B6E] hover:bg-[#FFD6DD] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-[#FFE6EA] text-[#7A1E2E] border-2 border-[#D45B6E] hover:bg-[#FFD6DD] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Reset Progress
                 </button>
@@ -614,7 +683,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     setConfirmReset(false);
                     setStatusMessage('Local profile reset.');
                   }}
-                  className="px-4 py-2 min-h-[40px] rounded-xl text-sm font-bold bg-[#C94A4A] text-white border-2 border-[#8F2828] hover:bg-[#B23B3B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-[#C94A4A] text-white border-2 border-[#8F2828] hover:bg-[#B23B3B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Confirm Reset
                 </button>
@@ -622,7 +691,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </section>
         </div>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 };

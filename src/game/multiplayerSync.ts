@@ -130,7 +130,7 @@ export function applyBuffIdsToFaction(
 ): void {
   const counts: Partial<Record<RoguelikeBuffId, number>> = {};
   if (Array.isArray(buffIds)) {
-    for (const id of buffIds) {
+    for (const id of buffIds as readonly RoguelikeBuffId[]) {
       counts[id] = (counts[id] ?? 0) + 1;
     }
   }

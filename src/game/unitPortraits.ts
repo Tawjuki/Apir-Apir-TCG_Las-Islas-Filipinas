@@ -11,6 +11,8 @@ import {
   getSharedUnitShowcaseMaterials,
   type UnitVisual,
 } from './units';
+import { detectSoftwareGl, resolveRenderQualityProfile } from './qualityProfile';
+import type { QualityPreset } from './types';
 import { createEquipmentModel, type EquipmentVisual } from './voxelEquipment';
 
 const PORTRAIT_FOV_DEG = 24;
@@ -21,21 +23,6 @@ const PORTRAIT_HEIGHT_PX = 306;
 
 const _portraitBox = new THREE.Box3();
 const _meshBox = new THREE.Box3();
-
-function detectSoftwareGl(): boolean {
-  try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
 
 interface PortraitFraming {
   targetX: number;
@@ -167,7 +154,9 @@ export interface UnitPortraitStudio {
   dispose: () => void;
 }
 
-export function createUnitPortraitStudio(): UnitPortraitStudio | null {
+export function createUnitPortraitStudio(
+  qualityPreset: QualityPreset = 'high'
+): UnitPortraitStudio | null {
   if (typeof document === 'undefined') return null;
 
   const canvas = document.createElement('canvas');
@@ -175,11 +164,12 @@ export function createUnitPortraitStudio(): UnitPortraitStudio | null {
   canvas.height = PORTRAIT_HEIGHT_PX;
 
   const isSoftwareGl = detectSoftwareGl();
+  const qualityProfile = resolveRenderQualityProfile(qualityPreset, isSoftwareGl);
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: !isSoftwareGl,
+      antialias: qualityProfile.antialias,
       alpha: true,
       preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
@@ -221,8 +211,8 @@ export function createUnitPortraitStudio(): UnitPortraitStudio | null {
   scene.add(rim);
 
   const camera = new THREE.PerspectiveCamera(PORTRAIT_FOV_DEG, PORTRAIT_ASPECT, 0.1, 40);
-  const maxAniso = renderer.capabilities.getMaxAnisotropy();
-  if (!isSoftwareGl) {
+  const maxAniso = qualityProfile.getMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
+  if (qualityProfile.enableShaderPrewarm) {
     getSharedUnitShowcaseMaterials(maxAniso);
   }
 
@@ -234,6 +224,7 @@ export function createUnitPortraitStudio(): UnitPortraitStudio | null {
           heading: Math.PI / 5,
           castShadow: false,
           maxAnisotropy: maxAniso,
+          qualityTier: qualityProfile.equipmentQuality,
         });
         scene.add(visual.group);
 

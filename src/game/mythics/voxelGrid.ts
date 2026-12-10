@@ -227,6 +227,45 @@ export class VoxelSculptGrid {
     return out;
   }
 
+  /**
+   * Produces a 2x-coarser voxel grid for 'low' quality rendering while prioritizing
+   * emissive and brass accents so key visual highlights remain intact.
+   */
+  downsampleHalf(): VoxelSculptGrid {
+    const out = new VoxelSculptGrid();
+    if (this.cells.size === 0) return out;
+    const bestPriority = new Map<number, number>();
+    for (const [key, packed] of this.cells.entries()) {
+      const ix = unpackX(key);
+      const iy = unpackY(key);
+      const iz = unpackZ(key);
+      const cx = Math.floor(ix / 2);
+      const cy = Math.floor(iy / 2);
+      const cz = Math.floor(iz / 2);
+      if (
+        cx < -COORD_OFFSET ||
+        cx > COORD_OFFSET - 1 ||
+        cy < -COORD_OFFSET ||
+        cy > COORD_OFFSET - 1 ||
+        cz < -COORD_OFFSET ||
+        cz > COORD_OFFSET - 1
+      ) {
+        continue;
+      }
+      const cKey = packCoord(cx, cy, cz);
+      const fCode = unpackFinishCode(packed);
+      const finishWeight = fCode === 3 ? 16 : fCode === 2 ? 8 : fCode === 1 ? 4 : 2;
+      const parityBonus = (ix & 1) === 0 && (iy & 1) === 0 && (iz & 1) === 0 ? 1 : 0;
+      const priority = finishWeight + parityBonus;
+      const prev = bestPriority.get(cKey) ?? -1;
+      if (priority > prev) {
+        bestPriority.set(cKey, priority);
+        out.cells.set(cKey, packed);
+      }
+    }
+    return out;
+  }
+
   set(
     x: number,
     y: number,

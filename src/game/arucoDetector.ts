@@ -1,4 +1,6 @@
 import { BOARD_CORNER_MARKERS, buildArucoOriginalMatrix, type ArucoBit } from './aruco';
+import { DICT_4X4_50_BYTES_ROT0, buildAruco4x4_50Matrix } from './arucoCardSheetPdf';
+import { formatPhysicalCardCode } from './cardNumberFormat';
 
 export interface Point2D {
   x: number;
@@ -12,6 +14,18 @@ export interface DetectedArucoMarker {
   center: Point2D;
   confidence: number;
   hammingDistance: number;
+}
+
+export interface DetectedCardArucoMarker {
+  markerId: number;
+  /** Physical card code ('001'..'030') corresponding to markerId + 1 */
+  code: string;
+  /** Canonical upright corners [TL, TR, BR, BL] in normalized [0..1] image coordinates */
+  corners: readonly [Point2D, Point2D, Point2D, Point2D];
+  center: Point2D;
+  confidence: number;
+  hammingDistance: number;
+  angleRad: number;
 }
 
 export type ArucoDetectionMode = 'four_corner' | 'single_marker';
@@ -29,6 +43,10 @@ export interface ArucoFrameScanResult {
   zone: ResolvedArucoZone | null;
 }
 
+export interface AllArucoFrameScanResult extends ArucoFrameScanResult {
+  cardMarkers: DetectedCardArucoMarker[];
+}
+
 export interface HomographyMatrix3x3 {
   /** Row-major 3x3 entries [m00, m01, m02, m10, m11, m12, m20, m21, m22] */
   m: readonly [number, number, number, number, number, number, number, number, number];
@@ -38,6 +56,13 @@ interface MarkerPatternVariant {
   markerId: 0 | 1 | 2 | 3;
   rotation: 0 | 1 | 2 | 3;
   /** Row-major 25 inner bits (5x5), matching canonical rotated grid */
+  bits: readonly ArucoBit[];
+}
+
+interface Card4x4PatternVariant {
+  markerId: number;
+  rotation: 0 | 1 | 2 | 3;
+  /** Row-major 16 inner bits (4x4), matching canonical rotated grid */
   bits: readonly ArucoBit[];
 }
 
@@ -64,6 +89,29 @@ function rotateInner5x5Clockwise(grid7x7: ArucoBit[][], times: number): ArucoBit
   return flat;
 }
 
+function rotateInner4x4Clockwise(grid6x6: ArucoBit[][], times: number): ArucoBit[] {
+  let cur: ArucoBit[][] = Array.from({ length: 4 }, (_, r) =>
+    Array.from({ length: 4 }, (__, c) => grid6x6[r + 1][c + 1])
+  );
+  const steps = ((times % 4) + 4) % 4;
+  for (let s = 0; s < steps; s++) {
+    const next: ArucoBit[][] = Array.from({ length: 4 }, () => Array<ArucoBit>(4).fill(0));
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        next[c][3 - r] = cur[r][c];
+      }
+    }
+    cur = next;
+  }
+  const flat: ArucoBit[] = [];
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      flat.push(cur[r][c]);
+    }
+  }
+  return flat;
+}
+
 const TARGET_PATTERN_VARIANTS: readonly MarkerPatternVariant[] = (() => {
   const out: MarkerPatternVariant[] = [];
   for (const spec of BOARD_CORNER_MARKERS) {
@@ -73,6 +121,21 @@ const TARGET_PATTERN_VARIANTS: readonly MarkerPatternVariant[] = (() => {
         markerId: spec.markerId,
         rotation: rot,
         bits: rotateInner5x5Clockwise(mat, rot),
+      });
+    }
+  }
+  return out;
+})();
+
+const CARD_4X4_50_VARIANTS: readonly Card4x4PatternVariant[] = (() => {
+  const out: Card4x4PatternVariant[] = [];
+  for (let markerId = 0; markerId < DICT_4X4_50_BYTES_ROT0.length; markerId++) {
+    const mat = buildAruco4x4_50Matrix(markerId);
+    for (const rot of [0, 1, 2, 3] as const) {
+      out.push({
+        markerId,
+        rotation: rot,
+        bits: rotateInner4x4Clockwise(mat, rot),
       });
     }
   }
@@ -266,7 +329,10 @@ function polygonArea(pts: readonly Point2D[]): number {
   return Math.abs(sum) * 0.5;
 }
 
-function simplifyHullToQuad(hull: Point2D[]): [Point2D, Point2D, Point2D, Point2D] | null {
+function simplifyHullToQuad(
+  hull: Point2D[],
+  minEdgePx = 8
+): [Point2D, Point2D, Point2D, Point2D] | null {
   if (hull.length < 4) return null;
   const poly = hull.slice();
 
@@ -297,7 +363,7 @@ function simplifyHullToQuad(hull: Point2D[]): [Point2D, Point2D, Point2D, Point2
     const a = poly[i];
     const b = poly[(i + 1) % 4];
     const c = poly[(i + 2) % 4];
-    if (Math.hypot(b.x - a.x, b.y - a.y) < 8) return null;
+    if (Math.hypot(b.x - a.x, b.y - a.y) < minEdgePx) return null;
     if (cross2D(a, b, c) <= 0) return null;
   }
 
@@ -492,6 +558,178 @@ function decodeCandidateQuad(
     center,
     confidence,
     hammingDistance: bestDist,
+  };
+}
+
+const CANONICAL_CARD_4X4_SRC: readonly [Point2D, Point2D, Point2D, Point2D] = [
+  { x: 0, y: 0 },
+  { x: 6, y: 0 },
+  { x: 6, y: 6 },
+  { x: 0, y: 6 },
+];
+
+const CARD_4X4_QUIET_COORDS: readonly Point2D[] = [
+  { x: 1.2, y: -0.45 },
+  { x: 3.0, y: -0.45 },
+  { x: 4.8, y: -0.45 },
+  { x: 1.2, y: 6.45 },
+  { x: 3.0, y: 6.45 },
+  { x: 4.8, y: 6.45 },
+  { x: -0.45, y: 1.2 },
+  { x: -0.45, y: 3.0 },
+  { x: -0.45, y: 4.8 },
+  { x: 6.45, y: 1.2 },
+  { x: 6.45, y: 3.0 },
+  { x: 6.45, y: 4.8 },
+];
+
+function decodeCandidateCard4x4Quad(
+  quad: readonly [Point2D, Point2D, Point2D, Point2D],
+  luma: Uint8Array,
+  w: number,
+  h: number
+): DetectedCardArucoMarker | null {
+  const homography = computePlanarHomography(CANONICAL_CARD_4X4_SRC, quad);
+  if (!homography) return null;
+
+  // Sample all 36 cells (6x6) using a 3x3 subgrid per cell
+  const cellValues = new Float32Array(36);
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) {
+      let acc = 0;
+      let count = 0;
+      for (const oy of [0.3, 0.5, 0.7]) {
+        for (const ox of [0.3, 0.5, 0.7]) {
+          const p = applyHomography(homography, { x: c + ox, y: r + oy });
+          if (!p) return null;
+          acc += sampleLumaBilinear(luma, w, h, p.x, p.y);
+          count++;
+        }
+      }
+      cellValues[r * 6 + c] = acc / count;
+    }
+  }
+
+  // Border cells (20 outer cells) must be dark black
+  let borderSum = 0;
+  let borderCount = 0;
+  let innerMax = 0;
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) {
+      const val = cellValues[r * 6 + c];
+      if (r === 0 || r === 5 || c === 0 || c === 5) {
+        borderSum += val;
+        borderCount++;
+      } else if (val > innerMax) {
+        innerMax = val;
+      }
+    }
+  }
+  const borderMean = borderSum / borderCount;
+
+  // Sample white quiet-zone ring just outside [0..6]
+  let quietSum = 0;
+  let quietCount = 0;
+  for (const qc of CARD_4X4_QUIET_COORDS) {
+    const p = applyHomography(homography, qc);
+    if (!p || p.x < 0 || p.x >= w || p.y < 0 || p.y >= h) continue;
+    quietSum += sampleLumaBilinear(luma, w, h, p.x, p.y);
+    quietCount++;
+  }
+
+  const highRef = quietCount >= 4 ? Math.max(innerMax, quietSum / quietCount) : innerMax;
+  const contrast = highRef - borderMean;
+  if (contrast < 20) return null;
+
+  const threshold = borderMean + contrast * 0.44;
+
+  // Check border integrity: at least 17 of 20 outer border cells must be dark
+  let darkBorderCells = 0;
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) {
+      if (r === 0 || r === 5 || c === 0 || c === 5) {
+        if (cellValues[r * 6 + c] < threshold) darkBorderCells++;
+      }
+    }
+  }
+  if (darkBorderCells < 17) return null;
+
+  const innerBits: ArucoBit[] = [];
+  for (let r = 1; r <= 4; r++) {
+    for (let c = 1; c <= 4; c++) {
+      innerBits.push(cellValues[r * 6 + c] >= threshold ? 1 : 0);
+    }
+  }
+
+  let bestVariant: Card4x4PatternVariant | null = null;
+  let bestDist = 99;
+  let secondDist = 99;
+
+  for (let v = 0; v < CARD_4X4_50_VARIANTS.length; v++) {
+    const variant = CARD_4X4_50_VARIANTS[v];
+    let dist = 0;
+    for (let i = 0; i < 16; i++) {
+      if (innerBits[i] !== variant.bits[i]) dist++;
+    }
+    if (dist < bestDist) {
+      secondDist = bestDist;
+      bestDist = dist;
+      bestVariant = variant;
+    } else if (dist < secondDist) {
+      secondDist = dist;
+    }
+  }
+
+  if (!bestVariant) return null;
+  // Require exact match or unique 1-bit correction with >= 3-bit margin across all 50 dictionary codes
+  const validMatch = bestDist === 0 || (bestDist === 1 && secondDist >= 3);
+  if (!validMatch) return null;
+  // Only APIR card IDs 0..29 (cards 001..030) map to physical game cards
+  if (bestVariant.markerId < 0 || bestVariant.markerId >= 30) return null;
+
+  const rot = bestVariant.rotation;
+  const canonicalCorners: [Point2D, Point2D, Point2D, Point2D] = [
+    { x: quad[rot % 4].x / w, y: quad[rot % 4].y / h },
+    { x: quad[(rot + 1) % 4].x / w, y: quad[(rot + 1) % 4].y / h },
+    { x: quad[(rot + 2) % 4].x / w, y: quad[(rot + 2) % 4].y / h },
+    { x: quad[(rot + 3) % 4].x / w, y: quad[(rot + 3) % 4].y / h },
+  ];
+
+  const center: Point2D = {
+    x:
+      (canonicalCorners[0].x +
+        canonicalCorners[1].x +
+        canonicalCorners[2].x +
+        canonicalCorners[3].x) *
+      0.25,
+    y:
+      (canonicalCorners[0].y +
+        canonicalCorners[1].y +
+        canonicalCorners[2].y +
+        canonicalCorners[3].y) *
+      0.25,
+  };
+
+  const angleRad = Math.atan2(
+    canonicalCorners[1].y - canonicalCorners[0].y,
+    canonicalCorners[1].x - canonicalCorners[0].x
+  );
+  const confidence = Math.max(
+    0,
+    Math.min(1, (contrast / 120) * (1 - bestDist * 0.15) * (darkBorderCells / 20))
+  );
+
+  const cardCode = formatPhysicalCardCode(bestVariant.markerId + 1);
+  if (!cardCode) return null;
+
+  return {
+    markerId: bestVariant.markerId,
+    code: cardCode,
+    corners: canonicalCorners,
+    center,
+    confidence,
+    hammingDistance: bestDist,
+    angleRad,
   };
 }
 
@@ -745,18 +983,18 @@ function ensureScratchBuffers(w: number, h: number) {
   }
 }
 
-/**
- * Detects canonical DICT_ARUCO_ORIGINAL corner markers (IDs 0, 1, 2, 3) in an RGBA pixel buffer
- * and resolves the resulting screen quad.
- */
-export function detectArucoMarkersInRgba(
+function runArucoConnectedComponentsScan(
   rgba: Uint8ClampedArray | Uint8Array,
   width: number,
   height: number,
-  mode: ArucoDetectionMode = 'four_corner'
-): ArucoFrameScanResult {
+  options: {
+    mode: ArucoDetectionMode;
+    detectCorners: boolean;
+    detectCardMarkers: boolean;
+  }
+): AllArucoFrameScanResult {
   if (width < 24 || height < 24 || rgba.length < width * height * 4) {
-    return { markers: [], zone: null };
+    return { markers: [], zone: null, cardMarkers: [] };
   }
 
   ensureScratchBuffers(width, height);
@@ -812,6 +1050,13 @@ export function detectArucoMarkersInRgba(
 
   visited.fill(0, 0, width * height);
   const markersById = new Map<0 | 1 | 2 | 3, DetectedArucoMarker>();
+  const cardMarkersById = new Map<number, DetectedCardArucoMarker>();
+
+  const minBoxDim = options.detectCardMarkers ? 10 : 14;
+  const minArea = options.detectCardMarkers ? 44 : 80;
+  const minBoundaryPts = options.detectCardMarkers ? 14 : 24;
+  const minQuadEdge = options.detectCardMarkers ? 6 : 8;
+  const minQuadArea = options.detectCardMarkers ? 64 : 120;
 
   for (let startIdx = 0; startIdx < width * height; startIdx++) {
     if (binary[startIdx] !== 1 || visited[startIdx] !== 0) continue;
@@ -894,12 +1139,12 @@ export function detectArucoMarkersInRgba(
     const boxW = maxX - minX + 1;
     const boxH = maxY - minY + 1;
     if (
-      boxW < 14 ||
-      boxH < 14 ||
+      boxW < minBoxDim ||
+      boxH < minBoxDim ||
       boxW > width * 0.85 ||
       boxH > height * 0.85 ||
-      area < 80 ||
-      boundaryPts.length < 24
+      area < minArea ||
+      boundaryPts.length < minBoundaryPts
     ) {
       continue;
     }
@@ -908,44 +1153,113 @@ export function detectArucoMarkersInRgba(
     if (aspect < 0.32 || aspect > 3.1) continue;
 
     const hull = computeConvexHull(boundaryPts);
-    const quad = simplifyHullToQuad(hull);
+    const quad = simplifyHullToQuad(hull, minQuadEdge);
     if (!quad) continue;
 
     const qArea = polygonArea(quad);
-    if (qArea < 120 || qArea / (boxW * boxH) < 0.42) continue;
+    if (qArea < minQuadArea || qArea / (boxW * boxH) < 0.42) continue;
 
-    const decoded = decodeCandidateQuad(quad, luma, width, height);
-    if (decoded) {
-      const prev = markersById.get(decoded.markerId);
-      if (!prev || decoded.confidence > prev.confidence) {
-        markersById.set(decoded.markerId, decoded);
+    let matchedCorner = false;
+    if (
+      options.detectCorners &&
+      boxW >= 14 &&
+      boxH >= 14 &&
+      area >= 80 &&
+      boundaryPts.length >= 24 &&
+      qArea >= 120
+    ) {
+      const decoded = decodeCandidateQuad(quad, luma, width, height);
+      if (decoded) {
+        matchedCorner = true;
+        const prev = markersById.get(decoded.markerId);
+        if (!prev || decoded.confidence > prev.confidence) {
+          markersById.set(decoded.markerId, decoded);
+        }
+      }
+    }
+
+    if (options.detectCardMarkers && !matchedCorner) {
+      const decodedCard = decodeCandidateCard4x4Quad(quad, luma, width, height);
+      if (decodedCard) {
+        const prev = cardMarkersById.get(decodedCard.markerId);
+        if (!prev || decodedCard.confidence > prev.confidence) {
+          cardMarkersById.set(decodedCard.markerId, decodedCard);
+        }
       }
     }
   }
 
   const markers = Array.from(markersById.values()).sort((a, b) => a.markerId - b.markerId);
-  const zone = resolveArucoScreenZone(markers, mode);
-  return { markers, zone };
+  const zone = options.detectCorners ? resolveArucoScreenZone(markers, options.mode) : null;
+  const cardMarkers = Array.from(cardMarkersById.values()).sort(
+    (a, b) => a.markerId - b.markerId
+  );
+  return { markers, zone, cardMarkers };
+}
+
+/**
+ * Detects canonical DICT_ARUCO_ORIGINAL corner markers (IDs 0, 1, 2, 3) in an RGBA pixel buffer
+ * and resolves the resulting screen quad.
+ */
+export function detectArucoMarkersInRgba(
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  mode: ArucoDetectionMode = 'four_corner'
+): ArucoFrameScanResult {
+  const res = runArucoConnectedComponentsScan(rgba, width, height, {
+    mode,
+    detectCorners: true,
+    detectCardMarkers: false,
+  });
+  return { markers: res.markers, zone: res.zone };
+}
+
+/**
+ * Detects DICT_4X4_50 card ArUco markers (IDs 0..29 -> codes '001'..'030') in an RGBA pixel buffer.
+ */
+export function detectCardArucoMarkersInRgba(
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number
+): DetectedCardArucoMarker[] {
+  return runArucoConnectedComponentsScan(rgba, width, height, {
+    mode: 'four_corner',
+    detectCorners: false,
+    detectCardMarkers: true,
+  }).cardMarkers;
+}
+
+/**
+ * Detects both 4-corner DICT_ARUCO_ORIGINAL board markers and DICT_4X4_50 card markers in one pass.
+ */
+export function detectAllArucoMarkersInRgba(
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  mode: ArucoDetectionMode = 'four_corner'
+): AllArucoFrameScanResult {
+  return runArucoConnectedComponentsScan(rgba, width, height, {
+    mode,
+    detectCorners: true,
+    detectCardMarkers: true,
+  });
 }
 
 let videoSampleCanvas: HTMLCanvasElement | null = null;
 let videoSampleCtx: CanvasRenderingContext2D | null = null;
 
-/**
- * Downsamples the current `<video>` frame and scans for the 4-corner ArUco markers.
- */
-export function scanVideoFrameForArucoZone(
+function grabVideoSampleRgba(
   video: HTMLVideoElement,
-  mode: ArucoDetectionMode = 'four_corner',
-  maxSampleWidth = 480
-): ArucoFrameScanResult {
+  maxSampleWidth: number
+): { data: Uint8ClampedArray; width: number; height: number } | null {
   if (
     typeof document === 'undefined' ||
     video.readyState < 2 ||
     video.videoWidth <= 0 ||
     video.videoHeight <= 0
   ) {
-    return { markers: [], zone: null };
+    return null;
   }
 
   const scale = Math.min(1, maxSampleWidth / video.videoWidth);
@@ -956,7 +1270,7 @@ export function scanVideoFrameForArucoZone(
     videoSampleCanvas = document.createElement('canvas');
     videoSampleCtx = videoSampleCanvas.getContext('2d', { willReadFrequently: true });
   }
-  if (!videoSampleCtx) return { markers: [], zone: null };
+  if (!videoSampleCtx) return null;
 
   if (videoSampleCanvas.width !== sw || videoSampleCanvas.height !== sh) {
     videoSampleCanvas.width = sw;
@@ -965,7 +1279,45 @@ export function scanVideoFrameForArucoZone(
 
   videoSampleCtx.drawImage(video, 0, 0, sw, sh);
   const imgData = videoSampleCtx.getImageData(0, 0, sw, sh);
-  return detectArucoMarkersInRgba(imgData.data, sw, sh, mode);
+  return { data: imgData.data, width: sw, height: sh };
+}
+
+/**
+ * Downsamples the current `<video>` frame and scans for the 4-corner ArUco markers.
+ */
+export function scanVideoFrameForArucoZone(
+  video: HTMLVideoElement,
+  mode: ArucoDetectionMode = 'four_corner',
+  maxSampleWidth = 480
+): ArucoFrameScanResult {
+  const sample = grabVideoSampleRgba(video, maxSampleWidth);
+  if (!sample) return { markers: [], zone: null };
+  return detectArucoMarkersInRgba(sample.data, sample.width, sample.height, mode);
+}
+
+/**
+ * Downsamples the current `<video>` frame and scans for both corner markers and DICT_4X4_50 card markers.
+ */
+export function scanVideoFrameForAllAruco(
+  video: HTMLVideoElement,
+  mode: ArucoDetectionMode = 'four_corner',
+  maxSampleWidth = 640
+): AllArucoFrameScanResult {
+  const sample = grabVideoSampleRgba(video, maxSampleWidth);
+  if (!sample) return { markers: [], zone: null, cardMarkers: [] };
+  return detectAllArucoMarkersInRgba(sample.data, sample.width, sample.height, mode);
+}
+
+/**
+ * Downsamples the current `<video>` frame and scans specifically for DICT_4X4_50 card markers (IDs 0..29).
+ */
+export function scanVideoFrameForCardArucoMarkers(
+  video: HTMLVideoElement,
+  maxSampleWidth = 640
+): DetectedCardArucoMarker[] {
+  const sample = grabVideoSampleRgba(video, maxSampleWidth);
+  if (!sample) return [];
+  return detectCardArucoMarkersInRgba(sample.data, sample.width, sample.height);
 }
 
 /**

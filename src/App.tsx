@@ -273,7 +273,14 @@ export default function App() {
 
   return (
     <>
-      <TopProfileBadge settings={settings} />
+      <div className="print:hidden">
+        <TopProfileBadge settings={settings} />
+        <MainMenu
+          settings={settings}
+          modalOpen={screen !== 'title' || playModePromptOpen || multiplayerPromptOpen}
+          onSelect={handleMenuSelect}
+        />
+      </div>
 
       {screen === 'shop' && (
         <ShopView settings={settings} onBack={handleReturnToMenu} />
@@ -308,50 +315,41 @@ export default function App() {
       {screen === 'exit' && (
         <ExitView settings={settings} onReturnToMenu={handleReturnToMenu} />
       )}
-      {screen === 'title' && (
-        <>
-          <MainMenu
-            settings={settings}
-            modalOpen={playModePromptOpen || multiplayerPromptOpen}
-            onSelect={handleMenuSelect}
-          />
-          {playModePromptOpen && (
-            <PlayModeModal
-              settings={settings}
-              cameraPermissionStatus={cameraPermissionStatus}
-              cameraDevices={cameraDevices}
-              cameraPermissionError={cameraPermissionError}
-              onCameraPermissionChange={(next) => {
-                setCameraPermissionStatus(next.status);
-                if (next.devices) setCameraDevices(next.devices);
-                if (next.errorMessage !== undefined) {
-                  setCameraPermissionError(next.errorMessage);
-                }
-              }}
-              onUpdatePreferredCamera={(deviceId) => {
-                handleUpdateSettings({ ...settings, preferredCameraId: deviceId });
-              }}
-              onOpenMultiplayer={() => {
-                setPlayModePromptOpen(false);
-                setMultiplayerPromptOpen(true);
-              }}
-              onOpenSettings={() => {
-                setPlayModePromptOpen(false);
-                setScreen('settings');
-                setBodyState('title');
-              }}
-              onSelectMode={handleSelectPlayMode}
-              onClose={() => setPlayModePromptOpen(false)}
-            />
-          )}
-          {multiplayerPromptOpen && (
-            <MultiplayerLobbyModal
-              settings={settings}
-              onStartMatch={handleStartMultiplayerMatch}
-              onClose={() => setMultiplayerPromptOpen(false)}
-            />
-          )}
-        </>
+      {screen === 'title' && playModePromptOpen && (
+        <PlayModeModal
+          settings={settings}
+          cameraPermissionStatus={cameraPermissionStatus}
+          cameraDevices={cameraDevices}
+          cameraPermissionError={cameraPermissionError}
+          onCameraPermissionChange={(next) => {
+            setCameraPermissionStatus(next.status);
+            if (next.devices) setCameraDevices(next.devices);
+            if (next.errorMessage !== undefined) {
+              setCameraPermissionError(next.errorMessage);
+            }
+          }}
+          onUpdatePreferredCamera={(deviceId) => {
+            handleUpdateSettings({ ...settings, preferredCameraId: deviceId });
+          }}
+          onOpenMultiplayer={() => {
+            setPlayModePromptOpen(false);
+            setMultiplayerPromptOpen(true);
+          }}
+          onOpenSettings={() => {
+            setPlayModePromptOpen(false);
+            setScreen('settings');
+            setBodyState('title');
+          }}
+          onSelectMode={handleSelectPlayMode}
+          onClose={() => setPlayModePromptOpen(false)}
+        />
+      )}
+      {screen === 'title' && multiplayerPromptOpen && (
+        <MultiplayerLobbyModal
+          settings={settings}
+          onStartMatch={handleStartMultiplayerMatch}
+          onClose={() => setMultiplayerPromptOpen(false)}
+        />
       )}
     </>
   );

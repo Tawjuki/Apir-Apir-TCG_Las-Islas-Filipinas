@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Copy, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Copy } from 'lucide-react';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -95,44 +95,55 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
     const guest = room.players.find((p) => p.role === 'guest');
     if (!host) return;
 
+    let cancelled = false;
     const matchRef = doc(db, 'matches', room.roomId);
-    if (host.uid === user.uid && room.status === 'waiting') {
-      void getDoc(matchRef)
-        .then((snap) => {
-          if (!snap.exists()) {
-            return setDoc(matchRef, {
-              matchId: room.roomId,
-              hostUid: host.uid,
-              guestUid: '',
-              mode: room.mode,
-              status: 'waiting',
-              winnerUid: '',
-              round: 1,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-          return undefined;
-        })
-        .catch((err) => {
+
+    const syncMatchRecord = async () => {
+      if (host.uid === user.uid && room.status === 'waiting') {
+        try {
+          const snap = await getDoc(matchRef);
+          if (cancelled || snap.exists()) return;
+          await setDoc(matchRef, {
+            matchId: room.roomId,
+            hostUid: host.uid,
+            guestUid: '',
+            mode: room.mode,
+            status: 'waiting',
+            winnerUid: '',
+            round: 1,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
           handleFirestoreError(err, OperationType.WRITE, `matches/${room.roomId}`);
-        });
-    } else if (guest && guest.uid === user.uid && room.status === 'active') {
-      void getDoc(matchRef)
-        .then((snap) => {
-          if (snap.exists() && snap.data().status === 'waiting') {
-            return updateDoc(matchRef, {
-              guestUid: guest.uid,
-              status: 'active',
-              updatedAt: serverTimestamp(),
-            });
+        }
+      } else if (guest && guest.uid === user.uid && room.status === 'active') {
+        try {
+          let snap = await getDoc(matchRef);
+          if (!snap.exists() && !cancelled) {
+            await new Promise((resolve) => window.setTimeout(resolve, 450));
+            if (cancelled) return;
+            snap = await getDoc(matchRef);
           }
-          return undefined;
-        })
-        .catch((err) => {
+          if (cancelled || !snap.exists() || snap.data().status !== 'waiting') return;
+          await updateDoc(matchRef, {
+            guestUid: guest.uid,
+            status: 'active',
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `matches/${room.roomId}`);
-        });
-    }
+        }
+      }
+    };
+
+    void syncMatchRecord().catch((err) => {
+      console.error(err);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [room, user]);
 
   const handleJoinRoom = (e: React.FormEvent) => {
@@ -179,15 +190,24 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="multiplayer-lobby-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#382115]/45 backdrop-blur-sm p-4 sm:p-6"
+      onClick={() => {
+        playClickSfx(settings);
+        onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center storybook-overlay-backdrop p-4 sm:p-6"
     >
-      <div className="relative w-full max-w-xl rounded-2xl crayon-paper p-5 sm:p-7 text-[#382115]">
-        <div className="flex items-center justify-between gap-4 border-b-2 border-[#D9AE84] pb-4">
-          <div className="flex items-center gap-2.5">
-            <img src={UI_ICONS.battle} alt="" aria-hidden="true" className="w-7 h-7 object-contain shrink-0" />
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-2xl max-h-[85dvh] flex flex-col overflow-hidden storybook-overlay-panel text-[#382115]"
+      >
+        <div className="storybook-overlay-header px-4 sm:px-5 py-3 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-[#FFFDF5] border-2 border-[#8A4E24] flex items-center justify-center shrink-0">
+              <img src={UI_ICONS.battle} alt="" aria-hidden="true" className="w-5 h-5 object-contain" />
+            </span>
             <h2
               id="multiplayer-lobby-title"
-              className="font-display text-2xl font-bold tracking-wide text-[#382115]"
+              className="font-display text-lg sm:text-xl font-extrabold tracking-wide text-[#382115] truncate"
             >
               1v1 Multiplayer Lobby
             </h2>
@@ -200,14 +220,16 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
               onClose();
             }}
             aria-label="Close"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl crayon-btn-secondary cursor-pointer"
+            className="storybook-btn-back inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0"
           >
-            <X className="w-5 h-5" />
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back
           </button>
         </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto storybook-lined-paper p-4 sm:p-5 space-y-4">
         {!user || !profile ? (
-          <div className="mt-6 rounded-xl crayon-card p-5 text-center space-y-4">
+          <div className="storybook-section p-5 text-center space-y-4">
             <p className="text-sm text-[#6B4736]">
               Sign in with your account before creating or joining an online 1v1 room.
             </p>
@@ -225,8 +247,8 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
             </button>
           </div>
         ) : !room ? (
-          <div className="mt-6 space-y-5">
-            <div className="rounded-xl crayon-card p-4 space-y-3">
+          <div className="space-y-4">
+            <div className="storybook-section p-4 space-y-3">
               <p className="text-xs font-bold uppercase tracking-wider text-[#7A5138]">
                 Host New Match
               </p>
@@ -387,11 +409,12 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
         {errorMsg && (
           <p
             role="alert"
-            className="mt-4 rounded-xl border-2 border-[#D45B6E] bg-[#FFE8EC] px-3 py-2 text-xs font-medium text-[#7A1E2E]"
+            className="rounded-xl border-2 border-[#D45B6E] bg-[#FFE8EC] px-3 py-2 text-xs font-medium text-[#7A1E2E]"
           >
             {errorMsg}
           </p>
         )}
+        </div>
       </div>
     </div>
   );

@@ -437,5 +437,76 @@ test('digital mode assigns ascending 001..005 handCardCodes, assigns 006+ on dra
   assert.equal(state.handCardCodes[firstUnitIdx], '006');
 });
 
+import { findPlacementSlotAtBoardNorm } from './ar/cardSlotRecognition';
+import { DEFAULT_PHYSICAL_BOARD_CONFIG } from './ar/boardCalibration';
+import { resolveCardForArucoMarker } from '../components/play/ArucoCardMeshOverlay';
 
+test('ArUco marker resolution and board-norm slot matching auto-deploy scanned cards into Unit, Maker, and Mythic slots', () => {
+  const deckCards = derivePhygitalCardPoolFromPlayerDeck(DEFAULT_PLAYER_DECK);
+  const state = createLaneBattleState(
+    createBattleLanes(PLAYER_DEPLOYMENT_ZONE),
+    DEFAULT_PLAYER_DECK.unitIds,
+    {
+      playMode: 'phygital',
+      selectedIslands: DEFAULT_PLAYER_DECK.selectedIslands,
+      phygitalDeckCards: deckCards,
+      rng: createDeterministicRng(321),
+    }
+  );
+  state.pearls = 1500;
+  state.phygitalHand = [
+    { code: '001', cardId: 'magsasaka', category: 'unit' },
+    { code: '002', cardId: 'panday', category: 'maker' },
+    { code: '003', cardId: 'bakunawa', category: 'mythical' },
+    null,
+    null,
+  ];
 
+  // Marker ID 0 ('001') resolves to the active hand card ('magsasaka')
+  const resolved001 = resolveCardForArucoMarker(0, deckCards, {
+    phygitalHand: state.phygitalHand,
+  });
+  assert.ok(resolved001);
+  assert.equal(resolved001.code, '001');
+  assert.equal(resolved001.cardId, 'magsasaka');
+
+  // Placing card '001' inside Zone 1 top-left unit coordinates maps to section 0, slot 0
+  const unitSlotHit = findPlacementSlotAtBoardNorm(
+    { x: 0.115, y: 0.408 },
+    DEFAULT_PHYSICAL_BOARD_CONFIG,
+    'unit'
+  );
+  assert.ok(unitSlotHit);
+  assert.equal(unitSlotHit.targetSectionIndex, 0);
+  assert.equal(unitSlotHit.targetSlotIndex, 0);
+
+  assert.equal(scanPhysicalCardCode(state, '001').ok, true);
+  const placedUnit = placePhygitalPickupInSlot(
+    state,
+    unitSlotHit.targetSectionIndex,
+    unitSlotHit.targetSlotIndex
+  );
+  assert.equal(placedUnit.ok, true);
+  assert.equal(placedUnit.slot?.cardCode, '001');
+  assert.equal(placedUnit.spawned?.unitId, 'magsasaka');
+
+  // Placing maker card '002' inside Zone 2 Maker slot maps to section 4, slot 1
+  const makerSlotHit = findPlacementSlotAtBoardNorm(
+    { x: 0.5, y: 0.811 },
+    DEFAULT_PHYSICAL_BOARD_CONFIG,
+    'maker'
+  );
+  assert.ok(makerSlotHit);
+  assert.equal(makerSlotHit.targetSectionIndex, 4);
+  assert.equal(makerSlotHit.targetSlotIndex, 1);
+
+  assert.equal(scanPhysicalCardCode(state, '002').ok, true);
+  const placedMaker = placePhygitalPickupInSlot(
+    state,
+    makerSlotHit.targetSectionIndex,
+    makerSlotHit.targetSlotIndex
+  );
+  assert.equal(placedMaker.ok, true);
+  assert.equal(state.makerSlots[1]?.cardCode, '002');
+  assert.equal(state.makerSlots[1]?.unitId, 'panday');
+});

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { playClickSfx, playHoverSfx } from '../game/audio';
 import {
   describeCameraError,
@@ -137,15 +137,26 @@ export const PlayModeModal: React.FC<PlayModeModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="play-mode-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#382115]/45 backdrop-blur-sm p-4 sm:p-6"
+      onClick={() => {
+        if (!cameraBusy) {
+          playClickSfx(settings);
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center storybook-overlay-backdrop p-4 sm:p-6"
     >
-      <div className="relative w-full max-w-2xl rounded-2xl crayon-paper p-5 sm:p-7 text-[#382115]">
-        <div className="flex items-center justify-between gap-4 border-b-2 border-[#D9AE84] pb-4">
-          <div className="flex items-center gap-2.5">
-            <img src={UI_ICONS.battle} alt="" aria-hidden="true" className="w-7 h-7 object-contain shrink-0" />
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-2xl max-h-[85dvh] flex flex-col overflow-hidden storybook-overlay-panel text-[#382115]"
+      >
+        <div className="storybook-overlay-header px-4 sm:px-5 py-3 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-[#FFFDF5] border-2 border-[#8A4E24] flex items-center justify-center shrink-0">
+              <img src={UI_ICONS.battle} alt="" aria-hidden="true" className="w-5 h-5 object-contain" />
+            </span>
             <h2
               id="play-mode-modal-title"
-              className="font-display text-2xl font-bold tracking-wide text-[#382115]"
+              className="font-display text-lg sm:text-xl font-extrabold tracking-wide text-[#382115] truncate"
             >
               Play Mode
             </h2>
@@ -160,15 +171,17 @@ export const PlayModeModal: React.FC<PlayModeModalProps> = ({
             }}
             onMouseEnter={() => playHoverSfx(settings)}
             aria-label="Close"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl crayon-btn-secondary transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
+            className="storybook-btn-back inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
-            <X className="h-5 w-5" />
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back
           </button>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="flex-1 min-h-0 overflow-y-auto storybook-lined-paper p-4 sm:p-5 space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Digital Mode */}
-          <div className="group flex flex-col justify-between rounded-xl border-2 border-[#75B2D4] bg-[#EBF7FD] hover:border-[#4D92BC] hover:bg-[#E1F3FC] p-5 transition-all shadow-[0_3px_0_rgba(77,146,188,0.2)]">
+          <div className="group flex flex-col justify-between rounded-xl border-2 border-[#75B2D4] bg-[#EBF7FD] hover:border-[#4D92BC] hover:bg-[#E1F3FC] p-4 transition-all shadow-[0_3px_0_rgba(77,146,188,0.2)]">
             <div>
               <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl border-2 border-[#75B2D4] bg-[#FFFDF5]">
                 <img src={UI_ICONS.recipes} alt="" aria-hidden="true" className="h-8 w-8 object-contain" />
@@ -340,7 +353,7 @@ export const PlayModeModal: React.FC<PlayModeModalProps> = ({
           </div>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           {onOpenMultiplayer ? (
             <button
               type="button"
@@ -368,8 +381,9 @@ export const PlayModeModal: React.FC<PlayModeModalProps> = ({
             }}
             className="inline-flex min-h-10 items-center px-4 py-2 rounded-xl crayon-btn-secondary text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
-            Back
+            Cancel
           </button>
+        </div>
         </div>
       </div>
     </div>

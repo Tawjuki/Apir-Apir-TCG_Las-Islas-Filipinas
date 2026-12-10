@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -31,8 +32,22 @@ interface InternalRoom {
 const PORT = Number(process.env.PORT ?? 3000);
 const appRoot = process.cwd();
 
+function loadFirebaseApiKey(): string | undefined {
+  const fromEnv = process.env.MULTIPLAYER_FIREBASE_API_KEY?.trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const raw = fs.readFileSync(path.resolve(appRoot, 'firebase-applet-config.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { apiKey?: unknown };
+    return typeof parsed.apiKey === 'string' && parsed.apiKey.trim().length > 0
+      ? parsed.apiKey.trim()
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const rooms = new Map<string, InternalRoom>();
-const firebaseApiKey = process.env.MULTIPLAYER_FIREBASE_API_KEY;
+const firebaseApiKey = loadFirebaseApiKey();
 
 async function verifyFirebaseIdToken(idToken: string): Promise<string | null> {
   if (!firebaseApiKey || idToken.length > 8192) return null;

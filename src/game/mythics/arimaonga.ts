@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   createMythicScaffold,
+  evalBeatStrikeEnvelope,
   type MythicHeroVisual,
 } from './shared';
 import { VoxelSculptGrid } from './voxelGrid';
@@ -382,11 +383,27 @@ export function createMythicHeroArimaonga(
   const windSample = { windX: 0, windZ: 0, gust: 0 };
   const clothPreset = SECONDARY_SPRING_PRESETS.flowingCloth;
   const plumePreset = SECONDARY_SPRING_PRESETS.lightPlume;
+  const attackEnv = { anticipation: 0, strike: 0, recoil: 0, progress: 0, beatIndex: 0 };
+  let walkBlend = 0;
+  let attackBlend = 0;
+  let defeatBlend = 0;
 
   return scaffold.finalize(
     eyesOpenGroup,
     eyesClosedGroup,
-    (dt, elapsed) => {
+    (dt, elapsed, animState, animElapsed) => {
+      const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
+      const damp = (cur: number, tgt: number, rate: number) =>
+        safeDt <= 0 ? tgt : cur + (tgt - cur) * (1 - Math.exp(-rate * safeDt));
+
+      walkBlend = damp(walkBlend, animState === 'walk' ? 1 : 0, 10.5);
+      attackBlend = damp(attackBlend, animState === 'attack' ? 1 : 0, 14.5);
+      defeatBlend = damp(defeatBlend, animState === 'defeat' ? 1 : 0, 8.0);
+      const defeatDrop = animState === 'defeat' ? Math.min(1, animElapsed / 0.52) * defeatBlend : defeatBlend;
+
+      const BASE_ROOT_Y = 0.52 * U;
+      rootBody.position.set(0, BASE_ROOT_Y, 0);
+      rootBody.rotation.set(0, 0, 0);
       torsoPivot.position.set(0.017 * U, (18 + 0.023) * U, 0.013 * U);
       torsoPivot.rotation.set(0, 0, 0);
       headPivot.rotation.set(0, 0, 0);
@@ -396,18 +413,94 @@ export function createMythicHeroArimaonga(
       tailPivot.rotation.set(0, 0, 0);
       moonOrb.position.set(0.053 * U, (-2.5 + 0.061) * U, (10.5 + 0.037) * U);
 
-      const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
       const breath = Math.sin(elapsed * 2.0);
-      torsoPivot.position.y = (18.023 + breath * 0.5) * U;
-      headPivot.rotation.y = Math.sin(elapsed * 0.9) * 0.08;
+      const idleScale = Math.max(0, 1 - defeatDrop * 0.9);
+      let bodyRotX = 0;
+      let bodyRotY = 0;
+      let bodyRotZ = 0;
+      let bodyLiftY = BASE_ROOT_Y;
+      let torsoY = (18.023 + breath * 0.5 * idleScale) * U;
+      let torsoZ = 0.013 * U;
+      let torsoRotX = 0;
+      let torsoRotZ = 0;
+      let forePitch = 0;
+      let foreRoll = 0;
+      let headRotX = 0;
+      let headRotY = Math.sin(elapsed * 0.9) * 0.08 * idleScale;
+      let lWingPitch = Math.cos(elapsed * 2.4) * 0.06 * idleScale;
+      let lWingRoll = Math.sin(elapsed * 2.4) * 0.14 * idleScale;
+      let rWingPitch = Math.cos(elapsed * 2.4) * 0.06 * idleScale;
+      let rWingRoll = -Math.sin(elapsed * 2.4) * 0.14 * idleScale;
+      let tailRoll = Math.sin(elapsed * 2.5) * 0.1 * idleScale;
+      let tailYaw = 0;
+
+      // Walk = Grounded Quadruped Lion Bound/Prowl with rhythmic wing-assist
+      if (walkBlend > 0.002) {
+        const w = walkBlend;
+        const lope = elapsed * 6.8;
+        const halfLope = elapsed * 3.4;
+        const strideSin = Math.sin(lope);
+        const strideCos = Math.cos(lope);
+        bodyRotX += strideSin * 0.095 * w;
+        bodyRotY += Math.cos(halfLope) * 0.12 * w;
+        bodyRotZ += Math.sin(halfLope) * 0.07 * w;
+        // Safety clearance for tilted hind paws + low prowling push-off (stays < 0.75 grounded)
+        bodyLiftY += (0.24 + Math.max(0, -strideSin) * 0.2 + Math.abs(Math.sin(halfLope)) * 0.16) * w;
+        torsoRotX += (0.26 + strideCos * 0.15) * w;
+        torsoZ += strideCos * 1.45 * U * w;
+        torsoRotZ += Math.cos(halfLope) * 0.09 * w;
+        forePitch += (-0.34 + Math.sin(lope + 0.45) * 0.44) * w;
+        foreRoll += Math.sin(halfLope) * 0.16 * w;
+        headRotX += (-0.22 - strideCos * 0.1) * w;
+        headRotY += -Math.cos(halfLope) * 0.12 * w;
+        const wingAssist = Math.sin(lope - 0.3) * 0.38;
+        lWingRoll = lWingRoll * (1 - w) + wingAssist * w;
+        rWingRoll = rWingRoll * (1 - w) - wingAssist * w;
+        tailYaw += Math.sin(halfLope) * 0.36 * w;
+      }
+
+      // Attack = Rear high onto hind haunches, then slam forward with Solar Lion Maul [0.44]
+      if (attackBlend > 0.002) {
+        evalBeatStrikeEnvelope(animElapsed, [0.44], 0.72, attackEnv);
+        const a = attackBlend;
+        const { anticipation, strike } = attackEnv;
+        bodyRotX += (-0.12 * anticipation + 0.14 * strike) * a;
+        bodyLiftY += (0.34 * anticipation + 0.24 * strike) * a;
+        torsoRotX += (-0.38 * anticipation + 0.36 * strike) * a;
+        torsoZ += (-1.2 * anticipation + 4.0 * strike) * U * a;
+        forePitch += (-0.65 * anticipation + 0.52 * strike) * a;
+        headRotX += (-0.18 * anticipation + 0.2 * strike) * a;
+        lWingRoll += (0.4 * anticipation - 0.34 * strike) * a;
+        rWingRoll += (-0.4 * anticipation + 0.34 * strike) * a;
+      }
+
+      // Defeat = Drop onto belly/forelegs, wings draped low, head bowed
+      if (defeatDrop > 0.002) {
+        const d = defeatDrop;
+        bodyLiftY = Math.max(BASE_ROOT_Y, bodyLiftY * (1 - d) + 0.34 * d);
+        torsoY -= 3.0 * U * d;
+        torsoRotX += 0.44 * d;
+        torsoRotZ += 0.16 * d;
+        forePitch += 0.42 * d;
+        headRotX += 0.38 * d;
+        lWingRoll = lWingRoll * (1 - d) - 0.44 * d;
+        rWingRoll = rWingRoll * (1 - d) + 0.44 * d;
+      }
+
+      rootBody.position.y = bodyLiftY;
+      rootBody.rotation.set(bodyRotX, bodyRotY, bodyRotZ);
+      torsoPivot.position.set(0.017 * U, torsoY, torsoZ);
+      torsoPivot.rotation.set(torsoRotX, 0, torsoRotZ);
+      foreLegs.rotation.set(forePitch, 0, foreRoll);
+      headPivot.rotation.set(headRotX, headRotY, 0);
 
       sampleSettlementWind(podiumCenter.x, podiumCenter.z, elapsed, 6.2, windSample);
 
       stepSpring2D(
         leftWingSpring,
         safeDt,
-        Math.cos(elapsed * 2.4) * 0.06 + windSample.windX * 0.04,
-        Math.sin(elapsed * 2.4) * 0.14 + windSample.windZ * 0.04,
+        lWingPitch + windSample.windX * 0.04,
+        lWingRoll + windSample.windZ * 0.04,
         0,
         0,
         clothPreset
@@ -415,8 +508,8 @@ export function createMythicHeroArimaonga(
       stepSpring2D(
         rightWingSpring,
         safeDt,
-        Math.cos(elapsed * 2.4) * 0.06 + windSample.windX * 0.04,
-        -Math.sin(elapsed * 2.4) * 0.14 + windSample.windZ * 0.04,
+        rWingPitch + windSample.windX * 0.04,
+        rWingRoll + windSample.windZ * 0.04,
         0,
         0,
         clothPreset
@@ -428,22 +521,24 @@ export function createMythicHeroArimaonga(
         tailSpring,
         safeDt,
         windSample.windX * 0.07 * plumePreset.windScale,
-        Math.sin(elapsed * 2.5) * 0.1 + windSample.windZ * 0.08 * plumePreset.windScale,
+        tailRoll + windSample.windZ * 0.08 * plumePreset.windScale,
         0,
         0,
-        plumePreset
+        plumePreset,
+        tailYaw
       );
-      tailPivot.rotation.set(tailSpring.angleX, 0, tailSpring.angleZ);
+      tailPivot.rotation.set(tailSpring.angleX, tailSpring.yaw, tailSpring.angleZ);
 
-      moonOrb.position.y = (-2.439 + Math.sin(elapsed * 2.8) * 0.6) * U;
-      moonCore.rotation.y = Math.sin(elapsed * 1.1) * 0.38;
-      moonCore.rotation.z = Math.cos(elapsed * 0.95) * 0.14;
-      moonCore.scale.setScalar(1 + Math.sin(elapsed * 2.6) * 0.055);
-      moonOkirFlames.rotation.y = -elapsed * 2.05;
+      const orbScale = 1 - defeatDrop * 0.35;
+      moonOrb.position.y = (-2.439 + Math.sin(elapsed * 2.8) * 0.6 * idleScale) * U;
+      moonCore.rotation.y = Math.sin(elapsed * 1.1) * 0.38 * idleScale;
+      moonCore.rotation.z = Math.cos(elapsed * 0.95) * 0.14 * idleScale;
+      moonCore.scale.setScalar((1 + Math.sin(elapsed * 2.6) * 0.055) * orbScale);
+      moonOkirFlames.rotation.y = -elapsed * 2.05 * (1 - defeatDrop * 0.75);
       moonOkirFlames.scale.set(
-        0.95 + Math.sin(elapsed * 3.4) * 0.06,
-        0.94 + Math.cos(elapsed * 4.1) * 0.1,
-        0.95 + Math.sin(elapsed * 3.4) * 0.06
+        (0.95 + Math.sin(elapsed * 3.4) * 0.06) * orbScale,
+        (0.94 + Math.cos(elapsed * 4.1) * 0.1 + attackEnv.strike * 0.18) * orbScale,
+        (0.95 + Math.sin(elapsed * 3.4) * 0.06) * orbScale
       );
       for (let i = 0; i < moonWisps.length; i++) {
         const w = moonWisps[i];
@@ -454,10 +549,12 @@ export function createMythicHeroArimaonga(
           Math.sin(ang) * 7.2 * U
         );
         w.node.rotation.y = -ang;
-        w.node.scale.setScalar(0.8 + Math.sin(elapsed * 4.1 + i) * 0.25);
+        w.node.scale.setScalar((0.8 + Math.sin(elapsed * 4.1 + i) * 0.25) * (1 - defeatDrop * 0.65));
       }
 
-      materials.emissive.emissiveIntensity = 1.32 + Math.sin(elapsed * 3.0) * 0.22;
+      materials.emissive.emissiveIntensity =
+        (1.32 + Math.sin(elapsed * 3.0) * 0.22 + attackEnv.strike * attackBlend * 0.55) *
+        (1 - defeatDrop * 0.8);
     }
   );
 }

@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   Check,
   Eye,
   Minus,
@@ -36,7 +35,7 @@ import {
   type PlayerDeckConfig,
   type SpecialCardDefinition,
 } from '../game/deck';
-import type { EquipmentCardId } from '../game/equipment';
+import type { BattleCardId, EquipmentCardId } from '../game/equipment';
 import {
   MYTHIC_HERO_DEFINITIONS,
   type MythicHeroId,
@@ -51,11 +50,15 @@ import {
 } from '../game/units';
 import { getUnitTacticalProfile } from '../game/unitTacticalCodex';
 import { UI_ICONS } from '../game/uiIcons';
+import { getBattleCardClassKey, getVoxelCardStyle } from '../game/voxelCard';
 import {
   WEST_ISLAND_THEMES,
   type IslandSlotIndex,
 } from '../game/voxelWorld';
+import { DeckCardBoxCanvas } from './DeckCardBoxCanvas';
+import { HudNotebookPanel } from './HudNotebookPanel';
 import { UnitShowcaseCanvas } from './UnitShowcaseCanvas';
+import { useBattleCardPortraits } from './useBattleCardPortraits';
 
 interface DeckViewProps {
   settings: GameSettings;
@@ -89,28 +92,106 @@ const TAB_ITEMS: ReadonlyArray<{
   quota: number;
   icon: string;
 }> = [
-  { id: 'islands', label: 'Islands', quota: DECK_ISLAND_REQUIRED_COUNT, icon: UI_ICONS.dahon },
-  { id: 'unit', label: 'Unit Cards', quota: DECK_QUOTAS.unit, icon: UI_ICONS.battle },
+  { id: 'unit', label: 'Units', quota: DECK_QUOTAS.unit, icon: UI_ICONS.battle },
   { id: 'mythical', label: 'Mythical', quota: DECK_QUOTAS.mythical, icon: UI_ICONS.tarotRare },
   { id: 'maker', label: 'Makers', quota: DECK_QUOTAS.maker, icon: UI_ICONS.crafting },
   { id: 'tool', label: 'Tools', quota: DECK_QUOTAS.tool, icon: UI_ICONS.settings },
   { id: 'food', label: 'Food', quota: DECK_QUOTAS.food, icon: UI_ICONS.canteen },
+  { id: 'islands', label: 'Islands', quota: DECK_ISLAND_REQUIRED_COUNT, icon: UI_ICONS.dahon },
 ];
 
-function hexNumberToCss(hex: number): string {
-  return `#${hex.toString(16).padStart(6, '0')}`;
+type PreviewTarget =
+  | { kind: 'unit'; id: UnitId; title: string; subtitle: string }
+  | { kind: 'mythic'; id: MythicHeroId; title: string; subtitle: string }
+  | {
+      kind: 'equipment';
+      id: EquipmentCardId;
+      title: string;
+      subtitle: string;
+      effectLine: string;
+      compatibilityLabel: string;
+    };
+
+interface DeckGridSlot {
+  slotIndex: number;
+  category: DeckCardCategory;
+  categoryLabel: string;
+  cardId: BattleCardId | null;
 }
 
-function summarizeGroupedIds(ids: readonly string[]): Array<{ id: string; count: number }> {
-  const counts = new Map<string, number>();
-  const order: string[] = [];
-  for (const id of ids) {
-    if (!counts.has(id)) {
-      order.push(id);
-    }
-    counts.set(id, (counts.get(id) ?? 0) + 1);
+function getPreviewForCardId(cardId: BattleCardId): PreviewTarget {
+  const toolDef = getSpecialCardDefinition('tool', cardId);
+  if (toolDef) {
+    return {
+      kind: 'equipment',
+      id: toolDef.id,
+      title: toolDef.name,
+      subtitle: `${toolDef.subtitle} · ${toolDef.cost} Pearls`,
+      effectLine: toolDef.effectLine,
+      compatibilityLabel: toolDef.compatibilityLabel,
+    };
   }
-  return order.map((id) => ({ id, count: counts.get(id) ?? 1 }));
+  const foodDef = getSpecialCardDefinition('food', cardId);
+  if (foodDef) {
+    return {
+      kind: 'equipment',
+      id: foodDef.id,
+      title: foodDef.name,
+      subtitle: `${foodDef.subtitle} · ${foodDef.cost} Pearls`,
+      effectLine: foodDef.effectLine,
+      compatibilityLabel: foodDef.compatibilityLabel,
+    };
+  }
+  const mythicDef = MYTHIC_HERO_DEFINITIONS.find((m) => m.id === cardId);
+  if (mythicDef) {
+    return {
+      kind: 'mythic',
+      id: mythicDef.id,
+      title: mythicDef.name,
+      subtitle: mythicDef.title,
+    };
+  }
+  const unitDef = getUnitDefinition(cardId as UnitId);
+  const profile = getUnitTacticalProfile(unitDef.id, 'allies');
+  return {
+    kind: 'unit',
+    id: unitDef.id,
+    title: profile.building ? `${unitDef.name} & ${profile.building.name}` : unitDef.name,
+    subtitle: profile.building
+      ? `${profile.building.passiveName} · ${profile.building.targeting}`
+      : unitDef.subtitle,
+  };
+}
+
+function getCardMetaDisplay(cardId: BattleCardId): {
+  name: string;
+  cost: number;
+  icon: string;
+} {
+  const toolDef = getSpecialCardDefinition('tool', cardId);
+  if (toolDef) {
+    return { name: toolDef.name, cost: toolDef.cost, icon: UI_ICONS.settings };
+  }
+  const foodDef = getSpecialCardDefinition('food', cardId);
+  if (foodDef) {
+    return { name: foodDef.name, cost: foodDef.cost, icon: UI_ICONS.canteen };
+  }
+  const mythicDef = MYTHIC_HERO_DEFINITIONS.find((m) => m.id === cardId);
+  if (mythicDef) {
+    const profile = getUnitTacticalProfile(mythicDef.id, 'allies');
+    return { name: mythicDef.name, cost: profile.stats.cost, icon: UI_ICONS.tarotRare };
+  }
+  const unitDef = getUnitDefinition(cardId as UnitId);
+  const profile = getUnitTacticalProfile(unitDef.id, 'allies');
+  const icon =
+    unitDef.unitClass === 'makers'
+      ? UI_ICONS.crafting
+      : unitDef.unitClass === 'frontiers'
+        ? UI_ICONS.shield
+        : unitDef.unitClass === 'weavers'
+          ? UI_ICONS.talino
+          : UI_ICONS.dahon;
+  return { name: unitDef.name, cost: profile.stats.cost, icon };
 }
 
 export const DeckView: React.FC<DeckViewProps> = ({
@@ -120,29 +201,87 @@ export const DeckView: React.FC<DeckViewProps> = ({
   onBack,
 }) => {
   const [draftDeck, setDraftDeck] = useState<PlayerDeckConfig>(() => clonePlayerDeck(deck));
-  const [activeTab, setActiveTab] = useState<DeckBuilderTab>('islands');
+  const [activeTab, setActiveTab] = useState<DeckBuilderTab>('unit');
   const [unitFilter, setUnitFilter] = useState<UnitRoleFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
-  const [previewTarget, setPreviewTarget] = useState<
-    | { kind: 'unit'; id: UnitId; title: string; subtitle: string }
-    | { kind: 'mythic'; id: MythicHeroId; title: string; subtitle: string }
-    | {
-        kind: 'equipment';
-        id: EquipmentCardId;
-        title: string;
-        subtitle: string;
-        effectLine: string;
-        compatibilityLabel: string;
-      }
-    | null
-  >(null);
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
 
   const validation = useMemo(() => validatePlayerDeck(draftDeck), [draftDeck]);
   const isDirty = useMemo(
     () => JSON.stringify(draftDeck) !== JSON.stringify(deck),
     [draftDeck, deck]
   );
+
+  const allCardIdsForPortraits = useMemo<readonly BattleCardId[]>(() => {
+    const ids: BattleCardId[] = [];
+    for (const u of DECK_ELIGIBLE_UNITS) ids.push(u.id);
+    for (const m of DECK_MAKER_UNITS) ids.push(m.id);
+    for (const h of MYTHIC_HERO_DEFINITIONS) ids.push(h.id);
+    for (const t of TOOL_CARDS) ids.push(t.id);
+    for (const f of FOOD_CARDS) ids.push(f.id);
+    return ids;
+  }, []);
+
+  const portraitUrls = useBattleCardPortraits(allCardIdsForPortraits);
+
+  const allDeckCardIds = useMemo<readonly BattleCardId[]>(
+    () => [
+      ...draftDeck.unitIds,
+      ...draftDeck.mythicalIds,
+      ...draftDeck.makerIds,
+      ...draftDeck.toolIds,
+      ...draftDeck.foodIds,
+    ],
+    [draftDeck]
+  );
+
+  // Build exact 30-slot (5x6) grid mapping matching Deck_Layout_38ec164c.jpg
+  const deckGridSlots = useMemo<readonly DeckGridSlot[]>(() => {
+    const slots: DeckGridSlot[] = [];
+    let idx = 0;
+    for (let i = 0; i < DECK_QUOTAS.unit; i++) {
+      slots.push({
+        slotIndex: idx++,
+        category: 'unit',
+        categoryLabel: 'Unit',
+        cardId: (draftDeck.unitIds[i] as BattleCardId | undefined) ?? null,
+      });
+    }
+    for (let i = 0; i < DECK_QUOTAS.mythical; i++) {
+      slots.push({
+        slotIndex: idx++,
+        category: 'mythical',
+        categoryLabel: 'Mythic',
+        cardId: (draftDeck.mythicalIds[i] as BattleCardId | undefined) ?? null,
+      });
+    }
+    for (let i = 0; i < DECK_QUOTAS.maker; i++) {
+      slots.push({
+        slotIndex: idx++,
+        category: 'maker',
+        categoryLabel: 'Maker',
+        cardId: (draftDeck.makerIds[i] as BattleCardId | undefined) ?? null,
+      });
+    }
+    for (let i = 0; i < DECK_QUOTAS.tool; i++) {
+      slots.push({
+        slotIndex: idx++,
+        category: 'tool',
+        categoryLabel: 'Tool',
+        cardId: (draftDeck.toolIds[i] as BattleCardId | undefined) ?? null,
+      });
+    }
+    for (let i = 0; i < DECK_QUOTAS.food; i++) {
+      slots.push({
+        slotIndex: idx++,
+        category: 'food',
+        categoryLabel: 'Food',
+        cardId: (draftDeck.foodIds[i] as BattleCardId | undefined) ?? null,
+      });
+    }
+    return slots;
+  }, [draftDeck]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -284,63 +423,93 @@ export const DeckView: React.FC<DeckViewProps> = ({
     return validation.counts[tabId];
   };
 
-  const groupedUnits = useMemo(() => summarizeGroupedIds(draftDeck.unitIds), [draftDeck.unitIds]);
-  const groupedMakers = useMemo(() => summarizeGroupedIds(draftDeck.makerIds), [draftDeck.makerIds]);
-  const groupedTools = useMemo(() => summarizeGroupedIds(draftDeck.toolIds), [draftDeck.toolIds]);
-  const groupedFood = useMemo(() => summarizeGroupedIds(draftDeck.foodIds), [draftDeck.foodIds]);
-
   return (
-    <main className="min-h-screen w-full crayon-backdrop text-[#382115] px-5 sm:px-8 py-5 flex flex-col">
-      <div className="max-w-[1440px] w-full mx-auto flex-1 flex flex-col gap-5">
-        {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b-2 border-[#D9B189]">
-          <div className="flex items-center gap-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="deck-builder-title"
+      onClick={() => {
+        if (!previewTarget) {
+          playClickSfx(settings);
+          onBack();
+        }
+      }}
+      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 storybook-overlay-backdrop"
+    >
+      <main
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[1260px] h-[min(90dvh,790px)] flex flex-col gap-3 text-[#382115]"
+      >
+        {/* Top Row: Circular X Close Button + DECK Badge + Actions */}
+        <header className="flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
+              aria-label="Close Deck Builder"
+              data-testid="deck-close-btn"
               onClick={() => {
                 playClickSfx(settings);
                 onBack();
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl crayon-btn-secondary text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="relative w-11 h-11 inline-flex items-center justify-center rounded-full cursor-pointer transition-transform hover:scale-105 active:scale-95 shrink-0"
             >
-              <ArrowLeft className="w-4 h-4" />
-              Back to Menu
+              <img
+                src={UI_ICONS.circularButton}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_3px_6px_rgba(32,16,8,0.45)] pointer-events-none"
+              />
+              <X className="relative z-10 w-5 h-5 stroke-[2.75] text-[#FFFDF5] drop-shadow-[0_1.5px_2px_rgba(40,16,4,0.9)]" />
             </button>
-            <div className="flex items-center gap-2.5">
-              <img src={UI_ICONS.crafting} alt="" aria-hidden="true" className="w-8 h-8 object-contain shrink-0" />
-              <div>
-                <h1 className="font-display text-xl sm:text-2xl font-bold tracking-[0.06em] uppercase text-[#382115]">
-                  Deck Builder
-                </h1>
-                <p className="text-xs text-[#6B4736] font-mono tabular-nums font-medium">
-                  {validation.counts.islands}/{DECK_ISLAND_REQUIRED_COUNT} Islands ·{' '}
-                  {validation.counts.totalCards}/{DECK_TOTAL_CARDS} Cards (16 Units · 3 Mythical · 3 Makers · 4 Tools · 4 Food)
-                </p>
-              </div>
+
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl storybook-overlay-header border-2 border-[#8A4E24] shadow-[0_3px_0_rgba(122,68,30,0.3)]">
+              <img
+                src={UI_ICONS.crafting}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-5 h-5 object-contain shrink-0"
+              />
+              <h1
+                id="deck-builder-title"
+                className="font-display text-base sm:text-lg font-extrabold uppercase tracking-wider text-[#382115] whitespace-nowrap"
+              >
+                Deck
+              </h1>
+              <span className="font-mono tabular-nums text-xs font-extrabold text-[#5C3110] whitespace-nowrap">
+                {validation.counts.totalCards}/{DECK_TOTAL_CARDS}
+              </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-[#FFF9EC]/95 border-2 border-[#8A4E24] shadow-[0_3px_0_rgba(122,68,30,0.22)]">
             <button
               type="button"
               onClick={handleAutoFill}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl crayon-btn-secondary text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-xl crayon-btn-secondary text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <img src={UI_ICONS.talino} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
+              <img
+                src={UI_ICONS.talino}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-3.5 h-3.5 object-contain"
+              />
               Auto-Fill
             </button>
             <button
               type="button"
               onClick={handleResetDefault}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl crayon-btn-secondary text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-xl crayon-btn-secondary text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Reset Default
+              Reset
             </button>
             <button
               type="button"
               onClick={handleClearDeck}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border-2 border-[#D45B6E] bg-[#FFE6EA] text-xs font-semibold text-[#7A1E2E] hover:bg-[#FFD6DD] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-xl border-2 border-[#D45B6E] bg-[#FFE6EA] text-xs font-bold text-[#7A1E2E] hover:bg-[#FFD6DD] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Clear
@@ -349,7 +518,7 @@ export const DeckView: React.FC<DeckViewProps> = ({
               type="button"
               data-testid="save-deck-btn"
               onClick={handleSave}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 validation.valid
                   ? 'crayon-btn-primary'
                   : 'crayon-btn-secondary text-[#8A6852]'
@@ -361,81 +530,333 @@ export const DeckView: React.FC<DeckViewProps> = ({
           </div>
         </header>
 
-        {/* Category Tabs + Search */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="tablist" aria-label="Deck Categories" className="flex flex-wrap items-center gap-2">
-            {TAB_ITEMS.map((tab) => {
-              const count = getTabCount(tab.id);
-              const complete = count === tab.quota;
-              const selected = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  data-testid={`deck-tab-${tab.id}`}
-                  onClick={() => {
+        {/* Main Split Matching Sketch: Left DECK (5x6 Grid + Voxel Card Box) | Right CARDS (3-Col Pool Notebook) */}
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1.22fr_0.98fr] gap-3.5 items-stretch overflow-y-auto lg:overflow-hidden">
+          {/* LEFT PANEL: 5x6 Deck Slots + Interactive 3D Voxel Card Box + West Islands */}
+          <HudNotebookPanel
+            variant="hud1"
+            className="min-h-[320px] lg:h-full"
+          >
+            {/* Top Bar: 3D Voxel Card Box + West Islands & Validation Status */}
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 pb-2.5 border-b-2 border-[#C8945F]/70 shrink-0">
+              {/* Live 3D Voxel Card Box Container */}
+              <div className="relative w-[132px] h-[98px] rounded-xl bg-gradient-to-b from-[#2B1B12]/12 via-[#FFF6DC]/55 to-[#C69163]/28 border-2 border-[#8A4E24]/75 shadow-inner shrink-0 overflow-hidden">
+                <DeckCardBoxCanvas
+                  cardIds={allDeckCardIds}
+                  portraitUrls={portraitUrls}
+                  reducedMotion={settings.reducedMotion}
+                  qualityPreset={settings.qualityPreset}
+                  onInspectTopCard={(cardId) => {
                     playClickSfx(settings);
-                    setActiveTab(tab.id);
+                    setPreviewTarget(getPreviewForCardId(cardId));
                   }}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl border-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    selected
-                      ? 'bg-[#FFEEC7] border-[#A55734] text-[#382115] shadow-[0_2px_0_rgba(165,87,52,0.2)]'
-                      : 'bg-[#FFFDF5] border-[#D8B48C] text-[#6B4736] hover:text-[#382115] hover:border-[#BA7C4A]'
-                  }`}
-                >
-                  <img src={tab.icon} alt="" aria-hidden="true" className="w-4 h-4 object-contain shrink-0" />
-                  <span>{tab.label}</span>
+                />
+                <span className="pointer-events-none absolute bottom-1 right-1.5 font-mono tabular-nums text-[9.5px] font-black text-[#FFFDF5] bg-[#382115]/80 px-1.5 py-0.5 rounded">
+                  Box {validation.counts.totalCards}/30
+                </span>
+              </div>
+
+              <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <img
+                      src={
+                        validation.counts.totalCards > 0
+                          ? UI_ICONS.fortuneBoxOpen
+                          : UI_ICONS.fortuneBoxClosed
+                      }
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      className="w-4 h-4 object-contain"
+                    />
+                    <span className="font-display text-sm font-extrabold uppercase tracking-wider text-[#382115]">
+                      Deck Slots (5×6)
+                    </span>
+                  </div>
                   <span
-                    className={`font-mono tabular-nums text-[11px] ${
-                      complete ? 'text-[#1D6F4B]' : 'text-[#9A4E22]'
+                    className={`text-xs font-extrabold ${
+                      validation.valid ? 'text-[#1D6F4B]' : 'text-[#9A4E22]'
                     }`}
                   >
-                    {count}/{tab.quota}
-                  </span>
-                  {complete && <Check className="w-3.5 h-3.5 text-[#1D6F4B]" aria-hidden="true" />}
-                </button>
-              );
-            })}
-          </div>
-
-          {activeTab !== 'islands' && (
-            <label className="relative flex items-center min-w-[230px] flex-1 max-w-xs">
-              <Search className="w-4 h-4 text-[#8A6852] absolute left-3 pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter cards by name or role..."
-                aria-label="Filter cards"
-                className="w-full pl-9 pr-3 py-2 min-h-[40px] rounded-xl crayon-input text-xs placeholder-[#96735B]"
-              />
-            </label>
-          )}
-        </div>
-
-        {/* Main Workspace */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1 items-start">
-          {/* Left 8 columns: Pool Browser */}
-          <section className="lg:col-span-8 flex flex-col gap-4 rounded-2xl crayon-paper p-4 sm:p-5">
-            {activeTab === 'islands' && (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E5C6A4]">
-                  <div>
-                    <h2 className="font-display text-base font-bold uppercase tracking-wider text-[#382115]">
-                      Select 3 of 5 West Islands
-                    </h2>
-                    <p className="text-xs text-[#6B4736] mt-0.5">
-                      Choose which three West Island sanctuaries you will deploy from in battle.
-                    </p>
-                  </div>
-                  <span className="font-mono tabular-nums text-xs font-bold text-[#9A4E22]">
-                    {draftDeck.selectedIslands.length}/{DECK_ISLAND_REQUIRED_COUNT} Selected
+                    {validation.valid ? 'Deck Ready' : `${validation.counts.totalCards}/30 Filled`}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {/* West Islands 3-of-5 Strip */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playClickSfx(settings);
+                      setActiveTab('islands');
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#FFFDF5] border border-[#C69163] text-[11px] font-bold text-[#382115] hover:bg-[#FFEEC0] cursor-pointer"
+                  >
+                    <img
+                      src={UI_ICONS.dahon}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      className="w-3.5 h-3.5 object-contain"
+                    />
+                    Islands {validation.counts.islands}/3:
+                  </button>
+                  {draftDeck.selectedIslands.map((islIdx) => {
+                    const theme = WEST_ISLAND_THEMES[islIdx];
+                    return (
+                      <button
+                        key={islIdx}
+                        type="button"
+                        onClick={() => handleToggleIsland(islIdx)}
+                        title={`Remove ${theme.name}`}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#FFF0C7] border border-[#A55734] text-[11px] font-bold text-[#382115] hover:bg-[#FFE6EA] hover:border-[#C93B52] cursor-pointer"
+                      >
+                        <img
+                          src={ISLAND_ICONS[islIdx]}
+                          alt=""
+                          aria-hidden="true"
+                          referrerPolicy="no-referrer"
+                          className="w-3.5 h-3.5 object-contain"
+                        />
+                        {theme.name}
+                        <X className="w-3 h-3 text-[#7A5138]" />
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {statusNotice ? (
+                  <div
+                    role="status"
+                    className="rounded-lg border border-[#C88844] bg-[#FFF2C9] px-2.5 py-1 text-[11px] font-semibold text-[#5C3110] truncate"
+                  >
+                    {statusNotice}
+                  </div>
+                ) : !validation.valid && validation.issues[0] ? (
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#9A4E22] truncate">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{validation.issues[0]}</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1D6F4B]">
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>All 3 West Islands &amp; 30 Voxel Cards valid for Play.</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 5 Columns x 6 Rows = 30 Card Slots */}
+            <div
+              data-testid="deck-5x6-grid"
+              className="flex-1 min-h-0 overflow-y-auto pt-2.5 pr-1 grid grid-cols-5 gap-2 content-start"
+            >
+              {deckGridSlots.map((slot) => {
+                if (!slot.cardId) {
+                  return (
+                    <button
+                      key={slot.slotIndex}
+                      type="button"
+                      onClick={() => {
+                        playClickSfx(settings);
+                        setActiveTab(slot.category);
+                      }}
+                      className="flex flex-col items-center justify-center aspect-[3/4] rounded-xl border-2 border-dashed border-[#C69163] bg-[#FFF9E6]/65 hover:bg-[#FFEEC0]/70 hover:border-[#8A4E24] p-1 text-center transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#9A6842]" />
+                      <span className="mt-0.5 text-[9.5px] font-bold text-[#7A5138] leading-tight">
+                        {slot.categoryLabel}
+                      </span>
+                      <span className="font-mono tabular-nums text-[8.5px] text-[#9A7A5E]">
+                        #{slot.slotIndex + 1}
+                      </span>
+                    </button>
+                  );
+                }
+
+                const cardKey = getBattleCardClassKey(slot.cardId);
+                const cardStyle = getVoxelCardStyle(cardKey);
+                const meta = getCardMetaDisplay(slot.cardId);
+                const portraitUrl = portraitUrls[slot.cardId];
+
+                return (
+                  <div
+                    key={`${slot.slotIndex}-${slot.cardId}`}
+                    className="group relative flex flex-col justify-between aspect-[3/4] rounded-xl border-2 p-1 overflow-hidden transition-transform hover:-translate-y-0.5 shadow-[0_2px_0_rgba(32,16,8,0.28)]"
+                    style={{
+                      borderColor: cardStyle.borderCss,
+                      background: `linear-gradient(180deg, ${cardStyle.topBgCss} 0%, ${cardStyle.bottomBgCss} 100%)`,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playClickSfx(settings);
+                        setPreviewTarget(getPreviewForCardId(slot.cardId!));
+                      }}
+                      title={`${meta.name} — Click to inspect 3D model`}
+                      className="flex-1 min-h-0 w-full flex flex-col items-center justify-between cursor-pointer text-left"
+                    >
+                      <div className="w-full flex-1 min-h-0 rounded-lg overflow-hidden bg-[#101824]/45 flex items-center justify-center">
+                        {portraitUrl ? (
+                          <img
+                            src={portraitUrl}
+                            alt={meta.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover object-top"
+                          />
+                        ) : (
+                          <img
+                            src={meta.icon}
+                            alt=""
+                            aria-hidden="true"
+                            referrerPolicy="no-referrer"
+                            className="w-6 h-6 object-contain"
+                          />
+                        )}
+                      </div>
+                      <span className="mt-0.5 w-full text-center font-display text-[9.5px] font-bold text-[#FFFDF5] leading-tight truncate px-0.5">
+                        {meta.name}
+                      </span>
+                    </button>
+
+                    {/* Cost Corner */}
+                    <span className="pointer-events-none absolute top-1 right-1 px-1 py-0.5 rounded bg-[#101824]/90 border border-[#D4A853] font-mono tabular-nums text-[8.5px] font-extrabold text-[#FFE48A] leading-none">
+                      {meta.cost}
+                    </span>
+
+                    {/* Quick Remove Button */}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${meta.name}`}
+                      onClick={() => handleRemoveCard(slot.category, slot.cardId!)}
+                      className="absolute top-1 left-1 w-4 h-4 rounded-full bg-[#382115]/90 text-[#FFFDF5] border border-[#FFFDF5]/50 hover:bg-[#C93B52] inline-flex items-center justify-center opacity-85 group-hover:opacity-100 cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </HudNotebookPanel>
+
+          {/* RIGHT PANEL: CARDS Browser (3-Column Grid inside HUD Notebook 2) */}
+          <HudNotebookPanel
+            variant="hud2"
+            className="min-h-[320px] lg:h-full"
+          >
+            {/* Header + Search */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b-2 border-[#C8945F]/70 shrink-0">
+              <div className="flex items-center gap-2">
+                <img
+                  src={UI_ICONS.inventory}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-5 object-contain shrink-0"
+                />
+                <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#382115]">
+                  Cards
+                </h2>
+              </div>
+
+              {activeTab !== 'islands' && (
+                <label className="relative flex items-center min-w-[140px] flex-1 max-w-[210px]">
+                  <Search className="w-3.5 h-3.5 text-[#8A6852] absolute left-2.5 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter cards..."
+                    aria-label="Filter cards"
+                    className="w-full pl-8 pr-2 py-1 min-h-[30px] rounded-lg crayon-input text-xs placeholder-[#96735B]"
+                  />
+                </label>
+              )}
+            </div>
+
+            {/* Category Tabs */}
+            <div
+              role="tablist"
+              aria-label="Deck Categories"
+              className="py-2 flex flex-wrap items-center gap-1 border-b border-[#D8B48C] shrink-0"
+            >
+              {TAB_ITEMS.map((tab) => {
+                const count = getTabCount(tab.id);
+                const complete = count === tab.quota;
+                const selected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    data-testid={`deck-tab-${tab.id}`}
+                    onClick={() => {
+                      playClickSfx(settings);
+                      setActiveTab(tab.id);
+                    }}
+                    className={`inline-flex items-center gap-1 px-2 py-1 min-h-[30px] rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      selected
+                        ? 'bg-[#FFEEC0] border-[#A55734] text-[#382115] shadow-xs'
+                        : 'border-transparent bg-[#FFFDF5]/70 text-[#6B4736] hover:text-[#382115] hover:bg-[#FFF5DC]'
+                    }`}
+                  >
+                    <img
+                      src={tab.icon}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      className="w-3.5 h-3.5 object-contain shrink-0"
+                    />
+                    <span>{tab.label}</span>
+                    <span
+                      className={`font-mono tabular-nums text-[10px] ${
+                        complete ? 'text-[#1D6F4B]' : 'text-[#9A4E22]'
+                      }`}
+                    >
+                      {count}/{tab.quota}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Sub-filters for Unit Cards */}
+            {activeTab === 'unit' && (
+              <div className="pt-2 pb-1 flex flex-wrap items-center gap-1 shrink-0">
+                {(
+                  [
+                    { id: 'all', label: 'All (30)' },
+                    { id: 'frontiers', label: 'Frontiers' },
+                    { id: 'weavers', label: 'Weavers' },
+                    { id: 'fables', label: 'Fables' },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => {
+                      playClickSfx(settings);
+                      setUnitFilter(sub.id);
+                    }}
+                    className={`px-2.5 py-1 min-h-[28px] rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      unitFilter === sub.id
+                        ? 'bg-[#F6BA49] border-[#8A4E24] text-[#321A0D]'
+                        : 'bg-[#FFFDF5] border-[#D8B48C] text-[#6B4736] hover:text-[#382115]'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Scrollable 3-Column Card Browser */}
+            <div className="flex-1 min-h-0 overflow-y-auto pt-2 pr-1">
+              {activeTab === 'islands' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {WEST_ISLAND_THEMES.map((island) => {
                     const isSelected = draftDeck.selectedIslands.includes(island.index);
                     const full =
@@ -445,38 +866,34 @@ export const DeckView: React.FC<DeckViewProps> = ({
                       <div
                         key={island.index}
                         data-testid={`deck-island-card-${island.index}`}
-                        className={`flex flex-col justify-between gap-3 rounded-xl border-2 p-4 transition-colors ${
+                        className={`flex flex-col justify-between gap-2 rounded-xl border-2 p-3 transition-colors ${
                           isSelected
-                            ? 'bg-[#FFF0C7] border-[#A55734] shadow-[0_3px_0_rgba(165,87,52,0.2)]'
+                            ? 'bg-[#FFF0C7] border-[#A55734] shadow-[0_2px_0_rgba(165,87,52,0.2)]'
                             : 'bg-[#FFFDF5] border-[#D8B48C] hover:border-[#BA7C4A]'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
                             <img
                               src={ISLAND_ICONS[island.index]}
                               alt=""
                               aria-hidden="true"
-                              className="w-9 h-9 object-contain shrink-0"
+                              referrerPolicy="no-referrer"
+                              className="w-8 h-8 object-contain shrink-0"
                             />
-                            <div>
-                              <div className="text-[11px] font-mono tabular-nums uppercase tracking-wider text-[#7A5138] font-semibold">
+                            <div className="min-w-0">
+                              <div className="text-[10px] font-mono tabular-nums font-bold text-[#7A5138] truncate">
                                 Island {island.index + 1} · {island.subtitle}
                               </div>
-                              <h3 className="font-display text-base font-bold text-[#382115] mt-0.5">
+                              <h3 className="font-display text-sm font-bold text-[#382115] truncate">
                                 {island.name}
                               </h3>
                             </div>
                           </div>
-                          {isSelected && (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1D6F4B] whitespace-nowrap">
-                              <Check className="w-3.5 h-3.5" />
-                              Active
-                            </span>
-                          )}
+                          {isSelected && <Check className="w-4 h-4 text-[#1D6F4B] shrink-0" />}
                         </div>
 
-                        <p className="text-xs text-[#6B4736] leading-relaxed">
+                        <p className="text-[11px] text-[#6B4736] leading-snug">
                           {ISLAND_TACTICAL_BLURBS[island.index]}
                         </p>
 
@@ -484,68 +901,29 @@ export const DeckView: React.FC<DeckViewProps> = ({
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => handleToggleIsland(island.index)}
-                          className={`w-full min-h-[40px] rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`w-full min-h-[34px] rounded-lg text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
                             isSelected
                               ? 'crayon-btn-secondary text-[#7A421D]'
                               : full
-                                ? 'border-2 border-[#D8B48C] bg-[#F6EAD2] text-[#8A6852]'
+                                ? 'border border-[#D8B48C] bg-[#F6EAD2] text-[#8A6852]'
                                 : 'crayon-btn-primary'
                           }`}
                         >
-                          {isSelected ? 'Deselect Island' : full ? '3/3 Limit Reached' : 'Select Island'}
+                          {isSelected ? 'Deselect' : full ? '3/3 Limit' : 'Select Island'}
                         </button>
                       </div>
                     );
                   })}
                 </div>
-              </>
-            )}
+              )}
 
-            {activeTab === 'unit' && (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-[#E5C6A4]">
-                  <div>
-                    <h2 className="font-display text-base font-bold uppercase tracking-wider text-[#382115]">
-                      Unit Cards (Frontiers, Weavers &amp; Fables)
-                    </h2>
-                    <p className="text-xs text-[#6B4736] mt-0.5">
-                      Pick {DECK_QUOTAS.unit} combat and support cards. Up to {DECK_MAX_CARD_COPIES} copies per card.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(
-                      [
-                        { id: 'all', label: 'All (30)' },
-                        { id: 'frontiers', label: 'Frontiers' },
-                        { id: 'weavers', label: 'Weavers' },
-                        { id: 'fables', label: 'Fables' },
-                      ] as const
-                    ).map((sub) => (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => {
-                          playClickSfx(settings);
-                          setUnitFilter(sub.id);
-                        }}
-                        className={`px-3 py-1.5 min-h-[34px] rounded-lg border-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                          unitFilter === sub.id
-                            ? 'bg-[#FFEEC7] border-[#A55734] text-[#382115]'
-                            : 'bg-[#FFFDF5] border-[#D8B48C] text-[#6B4736] hover:text-[#382115]'
-                        }`}
-                      >
-                        {sub.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {activeTab === 'unit' && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {filteredUnits.map((unit) => (
-                    <UnitPoolCard
+                    <CompactUnitPoolTile
                       key={unit.id}
                       unit={unit}
+                      portraitUrl={portraitUrls[unit.id]}
                       copies={countCopiesInList(draftDeck.unitIds, unit.id)}
                       categoryFull={draftDeck.unitIds.length >= DECK_QUOTAS.unit}
                       onAdd={() => handleAddCard('unit', unit.id)}
@@ -562,161 +940,108 @@ export const DeckView: React.FC<DeckViewProps> = ({
                     />
                   ))}
                   {filteredUnits.length === 0 && (
-                    <p className="text-sm text-[#6B4736] col-span-full py-8 text-center">
+                    <p className="text-xs text-[#6B4736] col-span-full py-8 text-center">
                       No Unit Cards match &ldquo;{searchQuery}&rdquo;.
                     </p>
                   )}
                 </div>
-              </>
-            )}
+              )}
 
-            {activeTab === 'mythical' && (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E5C6A4]">
-                  <div>
-                    <h2 className="font-display text-base font-bold uppercase tracking-wider text-[#382115]">
-                      Mythical Cards (Choose {DECK_QUOTAS.mythical})
-                    </h2>
-                    <p className="text-xs text-[#6B4736] mt-0.5">
-                      Command up to {DECK_QUOTAS.mythical} unique legendary Mythic deities or beasts.
-                    </p>
-                  </div>
-                  <span className="font-mono tabular-nums text-xs font-bold text-[#9A4E22]">
-                    {draftDeck.mythicalIds.length}/{DECK_QUOTAS.mythical} Selected
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {activeTab === 'mythical' && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {filteredMythics.map((hero) => {
                     const profile = getUnitTacticalProfile(hero.id, 'allies');
                     const isSelected = draftDeck.mythicalIds.includes(hero.id);
                     const full =
                       !isSelected &&
                       draftDeck.mythicalIds.length >= DECK_QUOTAS.mythical;
-                    const accentCss = hexNumberToCss(hero.accentHex);
+                    const portraitUrl = portraitUrls[hero.id];
+                    const style = getVoxelCardStyle('mythic');
                     return (
                       <div
                         key={hero.id}
                         data-testid={`deck-mythic-card-${hero.id}`}
-                        className={`flex flex-col justify-between gap-3 rounded-xl border-2 p-3.5 transition-colors ${
+                        className={`flex flex-col justify-between gap-1.5 rounded-xl border-2 p-2 transition-colors ${
                           isSelected
-                            ? 'bg-[#FFF0C7] border-[#A55734] shadow-[0_3px_0_rgba(165,87,52,0.2)]'
+                            ? 'bg-[#FFF0C7] border-[#A55734] shadow-[0_2px_0_rgba(165,87,52,0.2)]'
                             : 'bg-[#FFFDF5] border-[#D8B48C] hover:border-[#BA7C4A]'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span
-                              aria-hidden="true"
-                              className="w-2.5 h-9 rounded-xs shrink-0 mt-0.5 border border-[#382115]/20"
-                              style={{ backgroundColor: accentCss }}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playClickSfx(settings);
+                            setPreviewTarget({
+                              kind: 'mythic',
+                              id: hero.id,
+                              title: hero.name,
+                              subtitle: hero.title,
+                            });
+                          }}
+                          className="relative w-full aspect-[4/3] rounded-lg overflow-hidden border border-[#8A4E24]/30 cursor-pointer flex items-center justify-center"
+                          style={{
+                            background: `linear-gradient(180deg, ${style.topBgCss}28 0%, #FFF7E0 100%)`,
+                          }}
+                        >
+                          {portraitUrl ? (
+                            <img
+                              src={portraitUrl}
+                              alt={hero.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover object-top"
                             />
-                            <div className="min-w-0">
-                              <div className="text-[11px] font-semibold text-[#7A5138] truncate">
-                                Mythical · {profile.roleTag}
-                              </div>
-                              <h3 className="font-display text-base font-bold text-[#382115] truncate">
-                                {hero.name}
-                              </h3>
-                              <p className="text-xs text-[#6B4736] truncate">{hero.title}</p>
-                            </div>
-                          </div>
-                          <span className="inline-flex items-center gap-1 font-mono tabular-nums text-xs font-bold text-[#9A4E22] whitespace-nowrap">
-                            <img src={UI_ICONS.pesos} alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
-                            {profile.stats.cost} Pearls
+                          ) : (
+                            <img
+                              src={UI_ICONS.tarotRare}
+                              alt=""
+                              aria-hidden="true"
+                              referrerPolicy="no-referrer"
+                              className="w-7 h-7 object-contain"
+                            />
+                          )}
+                          <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-[#FFFDF5]/95 border border-[#C69163] font-mono tabular-nums text-[9px] font-black text-[#9A4E22]">
+                            {profile.stats.cost}P
                           </span>
+                        </button>
+
+                        <div className="min-w-0">
+                          <h3 className="font-display text-xs font-bold text-[#382115] truncate">
+                            {hero.name}
+                          </h3>
+                          <p className="text-[10px] text-[#6B4736] truncate">{profile.roleTag}</p>
                         </div>
 
-                        <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums font-semibold text-[#4A2D1B]">
-                          <span className="inline-flex items-center gap-1">
-                            <img src={UI_ICONS.hp} alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
-                            HP {profile.stats.hp}
-                          </span>
-                          <span aria-hidden="true" className="text-[#BA7C4A]">·</span>
-                          <span className="inline-flex items-center gap-1">
-                            <img src={UI_ICONS.hit} alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
-                            ATK {profile.stats.attack}
-                          </span>
-                          <span aria-hidden="true" className="text-[#BA7C4A]">·</span>
-                          <span className="inline-flex items-center gap-1">
-                            <img src={UI_ICONS.shield} alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
-                            DEF {profile.stats.defense}
-                          </span>
-                        </div>
-
-                        <p className="text-xs text-[#6B4736] leading-relaxed">
-                          <span className="text-[#8A4414] font-bold">
-                            {profile.abilities[2]?.name ?? 'Mythic Power'}:
-                          </span>{' '}
-                          {profile.abilities[2]?.summary ?? profile.abilities[0]?.summary}
-                        </p>
-
-                        <div className="flex items-center justify-between gap-2 pt-1">
+                        {isSelected ? (
                           <button
                             type="button"
-                            onClick={() => {
-                              playClickSfx(settings);
-                              setPreviewTarget({
-                                kind: 'mythic',
-                                id: hero.id,
-                                title: hero.name,
-                                subtitle: hero.title,
-                              });
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg crayon-btn-secondary text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                            onClick={() => handleRemoveCard('mythical', hero.id)}
+                            className="w-full min-h-[28px] rounded-lg border border-[#4EA87E] bg-[#DFF6EA] text-[10.5px] font-bold text-[#175438] hover:border-[#D45B6E] hover:bg-[#FFE6EA] hover:text-[#7A1E2E] cursor-pointer"
                           >
-                            <Eye className="w-3.5 h-3.5" />
-                            3D Model
+                            Selected (Remove)
                           </button>
-
-                          {isSelected ? (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveCard('mythical', hero.id)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-lg border-2 border-[#4EA87E] bg-[#DFF6EA] text-xs font-bold text-[#175438] hover:border-[#D45B6E] hover:bg-[#FFE6EA] hover:text-[#7A1E2E] transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              Selected (Remove)
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={full}
-                              onClick={() => handleAddCard('mythical', hero.id)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-lg crayon-btn-primary text-xs font-bold disabled:bg-[#EDE0C6] disabled:border-[#CCA885] disabled:text-[#8A6D57] disabled:shadow-none disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              {full ? '3/3 Limit Reached' : 'Add Mythical'}
-                            </button>
-                          )}
-                        </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={full}
+                            onClick={() => handleAddCard('mythical', hero.id)}
+                            className="w-full min-h-[28px] rounded-lg crayon-btn-primary text-[10.5px] font-bold disabled:bg-[#EDE0C6] disabled:border-[#CCA885] disabled:text-[#8A6D57] disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            {full ? '3/3 Limit' : 'Add'}
+                          </button>
+                        )}
                       </div>
                     );
                   })}
                 </div>
-              </>
-            )}
+              )}
 
-            {activeTab === 'maker' && (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E5C6A4]">
-                  <div>
-                    <h2 className="font-display text-base font-bold uppercase tracking-wider text-[#382115]">
-                      Makers Cards (Choose {DECK_QUOTAS.maker})
-                    </h2>
-                    <p className="text-xs text-[#6B4736] mt-0.5">
-                      Builders construct island structures that generate +45 Pearls each round.
-                    </p>
-                  </div>
-                  <span className="font-mono tabular-nums text-xs font-bold text-[#9A4E22]">
-                    {draftDeck.makerIds.length}/{DECK_QUOTAS.maker} Selected
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {activeTab === 'maker' && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {filteredMakers.map((maker) => (
-                    <UnitPoolCard
+                    <CompactUnitPoolTile
                       key={maker.id}
                       unit={maker}
+                      portraitUrl={portraitUrls[maker.id]}
                       copies={countCopiesInList(draftDeck.makerIds, maker.id)}
                       categoryFull={draftDeck.makerIds.length >= DECK_QUOTAS.maker}
                       onAdd={() => handleAddCard('maker', maker.id)}
@@ -727,7 +1052,9 @@ export const DeckView: React.FC<DeckViewProps> = ({
                         setPreviewTarget({
                           kind: 'unit',
                           id: maker.id,
-                          title: profile.building ? `${maker.name} & ${profile.building.name}` : maker.name,
+                          title: profile.building
+                            ? `${maker.name} & ${profile.building.name}`
+                            : maker.name,
                           subtitle: profile.building
                             ? `${profile.building.passiveName} · ${profile.building.targeting}`
                             : maker.subtitle,
@@ -736,386 +1063,111 @@ export const DeckView: React.FC<DeckViewProps> = ({
                     />
                   ))}
                 </div>
-              </>
-            )}
+              )}
 
-            {(activeTab === 'tool' || activeTab === 'food') && (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E5C6A4]">
-                  <div>
-                    <h2 className="font-display text-base font-bold uppercase tracking-wider text-[#382115]">
-                      {activeTab === 'tool'
-                        ? `Tool Cards (Choose ${DECK_QUOTAS.tool})`
-                        : `Food Cards (Choose ${DECK_QUOTAS.food})`}
-                    </h2>
-                    <p className="text-xs text-[#6B4736] mt-0.5">
-                      {activeTab === 'tool'
-                        ? 'Equipment, traps, and workshop relics. Up to 2 copies per card.'
-                        : 'Island rations and healing dishes for your squads. Up to 2 copies per card.'}
-                    </p>
-                  </div>
-                  <span className="font-mono tabular-nums text-xs font-bold text-[#9A4E22]">
-                    {validation.counts[activeTab]}/{DECK_QUOTAS[activeTab]} Selected
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {(activeTab === 'tool' || activeTab === 'food') && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {filteredSpecials.map((card) => {
                     const list =
                       activeTab === 'tool' ? draftDeck.toolIds : draftDeck.foodIds;
                     const copies = countCopiesInList(list, card.id);
                     const categoryFull = list.length >= DECK_QUOTAS[activeTab];
                     const canAdd = !categoryFull && copies < DECK_MAX_CARD_COPIES;
+                    const portraitUrl = portraitUrls[card.id];
+                    const style = getVoxelCardStyle(card.category);
 
                     return (
                       <div
                         key={card.id}
                         data-testid={`deck-special-card-${card.id}`}
-                        className={`flex flex-col justify-between gap-2.5 rounded-xl border-2 p-3.5 transition-colors ${
+                        className={`flex flex-col justify-between gap-1.5 rounded-xl border-2 p-2 transition-colors ${
                           copies > 0
-                            ? 'bg-[#FFF0C7] border-[#A55734] shadow-[0_3px_0_rgba(165,87,52,0.2)]'
+                            ? 'bg-[#FFF0C7] border-[#A55734] shadow-[0_2px_0_rgba(165,87,52,0.2)]'
                             : 'bg-[#FFFDF5] border-[#D8B48C] hover:border-[#BA7C4A]'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span
-                              aria-hidden="true"
-                              className="w-2.5 h-8 rounded-xs shrink-0 mt-0.5 border border-[#382115]/20"
-                              style={{ backgroundColor: card.accentHex }}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playClickSfx(settings);
+                            setPreviewTarget({
+                              kind: 'equipment',
+                              id: card.id as EquipmentCardId,
+                              title: card.name,
+                              subtitle: `${card.subtitle} · ${card.cost} Pearls`,
+                              effectLine: card.effectLine,
+                              compatibilityLabel: card.compatibilityLabel,
+                            });
+                          }}
+                          className="relative w-full aspect-[4/3] rounded-lg overflow-hidden border border-[#8A4E24]/30 cursor-pointer flex items-center justify-center"
+                          style={{
+                            background: `linear-gradient(180deg, ${style.topBgCss}22 0%, #FFF7E0 100%)`,
+                          }}
+                        >
+                          {portraitUrl ? (
+                            <img
+                              src={portraitUrl}
+                              alt={card.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-contain"
                             />
-                            <div className="min-w-0">
-                              <div className="text-[11px] font-semibold text-[#7A5138] truncate">
-                                {card.rarity} · {card.tag}
-                              </div>
-                              <h3 className="font-display text-sm sm:text-base font-bold text-[#382115] truncate">
-                                {card.name}
-                              </h3>
-                              <p className="text-xs text-[#6B4736] truncate">{card.subtitle}</p>
-                            </div>
-                          </div>
-                          <span className="inline-flex items-center gap-1 font-mono tabular-nums text-xs font-bold text-[#9A4E22] whitespace-nowrap">
-                            <img src={UI_ICONS.pesos} alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
-                            {card.cost} Pearls
+                          ) : (
+                            <img
+                              src={card.category === 'tool' ? UI_ICONS.settings : UI_ICONS.canteen}
+                              alt=""
+                              aria-hidden="true"
+                              referrerPolicy="no-referrer"
+                              className="w-7 h-7 object-contain"
+                            />
+                          )}
+                          <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-[#FFFDF5]/95 border border-[#C69163] font-mono tabular-nums text-[9px] font-black text-[#9A4E22]">
+                            {card.cost}P
                           </span>
+                        </button>
+
+                        <div className="min-w-0">
+                          <h3 className="font-display text-xs font-bold text-[#382115] truncate">
+                            {card.name}
+                          </h3>
+                          <p className="text-[10px] font-semibold text-[#7A421D] truncate">
+                            {card.effectLine}
+                          </p>
                         </div>
 
-                        <p className="text-xs font-semibold text-[#7A421D] leading-snug">{card.effectLine}</p>
-                        <p className="text-[11px] text-[#6B4736] leading-snug">{card.summary}</p>
-                        <div className="text-[11px] font-bold text-[#1D6F4B]">
-                          Compatibility: {card.compatibilityLabel}
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              playClickSfx(settings);
-                              setPreviewTarget({
-                                kind: 'equipment',
-                                id: card.id as EquipmentCardId,
-                                title: card.name,
-                                subtitle: `${card.subtitle} · ${card.cost} Pearls`,
-                                effectLine: card.effectLine,
-                                compatibilityLabel: card.compatibilityLabel,
-                              });
-                            }}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg crayon-btn-secondary text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            3D Model
-                          </button>
-
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono tabular-nums text-xs text-[#6B4736]">
-                              <strong className="text-[#382115]">{copies}</strong>/{DECK_MAX_CARD_COPIES}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                aria-label={`Remove ${card.name}`}
-                                disabled={copies === 0}
-                                onClick={() => handleRemoveCard(activeTab, card.id)}
-                                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border-2 border-[#D8B48C] bg-[#FFFDF5] text-[#382115] hover:border-[#D45B6E] hover:bg-[#FFE6EA] hover:text-[#7A1E2E] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-                              >
-                                <Minus className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Add ${card.name}`}
-                                disabled={!canAdd}
-                                onClick={() => handleAddCard(activeTab, card.id)}
-                                className="inline-flex items-center justify-center w-9 h-9 rounded-lg crayon-btn-primary disabled:bg-[#EDE0C6] disabled:border-[#CCA885] disabled:text-[#8A6D57] disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                        <div className="flex items-center justify-between gap-1 pt-0.5">
+                          <span className="font-mono tabular-nums text-[10.5px] font-bold text-[#6B4736]">
+                            <strong className="text-[#382115]">{copies}</strong>/{DECK_MAX_CARD_COPIES}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label={`Remove ${card.name}`}
+                              disabled={copies === 0}
+                              onClick={() => handleRemoveCard(activeTab, card.id)}
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-[#D8B48C] bg-[#FFFDF5] text-[#382115] hover:border-[#D45B6E] hover:bg-[#FFE6EA] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Add ${card.name}`}
+                              disabled={!canAdd}
+                              onClick={() => handleAddCard(activeTab, card.id)}
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-lg crayon-btn-primary disabled:bg-[#EDE0C6] disabled:border-[#CCA885] disabled:text-[#8A6D57] disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
                           </div>
                         </div>
                       </div>
                     );
                   })}
                 </div>
-              </>
-            )}
-          </section>
-
-          {/* Right 4 columns: Active Deck Roster */}
-          <aside className="lg:col-span-4 rounded-2xl crayon-paper p-4 sm:p-5 flex flex-col gap-4 lg:sticky lg:top-5">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E5C6A4]">
-              <div className="flex items-center gap-2">
-                <img src={UI_ICONS.inventory} alt="" aria-hidden="true" className="w-6 h-6 object-contain shrink-0" />
-                <div>
-                  <h2 className="font-display text-base font-bold uppercase tracking-wider text-[#382115]">
-                    Current Deck
-                  </h2>
-                  <p className="text-xs text-[#6B4736] font-mono tabular-nums font-medium">
-                    {validation.counts.islands}/{DECK_ISLAND_REQUIRED_COUNT} Islands ·{' '}
-                    {validation.counts.totalCards}/{DECK_TOTAL_CARDS} Cards
-                  </p>
-                </div>
-              </div>
-              <span
-                className={`text-xs font-bold ${
-                  validation.valid ? 'text-[#1D6F4B]' : 'text-[#9A4E22]'
-                }`}
-              >
-                {validation.valid ? 'Ready' : 'Incomplete'}
-              </span>
-            </div>
-
-            {statusNotice && (
-              <div
-                role="status"
-                className="rounded-xl border-2 border-[#C88844] bg-[#FFF2C9] px-3 py-2 text-xs font-semibold text-[#5C3110]"
-              >
-                {statusNotice}
-              </div>
-            )}
-
-            {/* Validation Summary */}
-            <div
-              className={`rounded-xl border-2 p-3 text-xs ${
-                validation.valid
-                  ? 'border-[#4EA87E] bg-[#DFF6EA] text-[#175438]'
-                  : 'border-[#D3984A] bg-[#FFEEC7] text-[#5C3613]'
-              }`}
-            >
-              {validation.valid ? (
-                <div className="flex items-center gap-2 font-semibold">
-                  <Check className="w-4 h-4 shrink-0 text-[#1D6F4B]" />
-                  <span>All 3 islands and {DECK_TOTAL_CARDS} deck cards are valid for Play.</span>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-1.5 font-bold">
-                    <AlertTriangle className="w-4 h-4 shrink-0 text-[#9A4E22]" />
-                    <span>Complete these quotas to save:</span>
-                  </div>
-                  <ul className="pl-5 list-disc space-y-0.5 text-[11px] text-[#6B4736]">
-                    {validation.issues.map((issue) => (
-                      <li key={issue}>{issue}</li>
-                    ))}
-                  </ul>
-                </div>
               )}
             </div>
-
-            {/* Selected Islands */}
-            <div className="flex flex-col gap-1.5">
-              <button
-                type="button"
-                onClick={() => setActiveTab('islands')}
-                className="flex items-center justify-between text-left text-xs font-bold uppercase tracking-wider text-[#6B4736] hover:text-[#9A4E22] cursor-pointer"
-              >
-                <span>West Islands</span>
-                <span className="font-mono tabular-nums">
-                  {validation.counts.islands}/{DECK_ISLAND_REQUIRED_COUNT}
-                </span>
-              </button>
-              <div className="flex flex-col gap-1">
-                {draftDeck.selectedIslands.map((islIdx) => {
-                  const theme = WEST_ISLAND_THEMES[islIdx];
-                  return (
-                    <div
-                      key={islIdx}
-                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-[#D8B48C] bg-[#FFFDF5] text-xs"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <img
-                          src={ISLAND_ICONS[islIdx]}
-                          alt=""
-                          aria-hidden="true"
-                          className="w-4 h-4 object-contain shrink-0"
-                        />
-                        <span className="truncate font-semibold text-[#382115]">{theme.name}</span>
-                        <span className="text-[11px] text-[#7A5138] truncate">
-                          {theme.subtitle}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${theme.name}`}
-                        onClick={() => handleToggleIsland(islIdx)}
-                        className="p-1 text-[#8A6852] hover:text-[#B22238] cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  );
-                })}
-                {draftDeck.selectedIslands.length === 0 && (
-                  <p className="text-[11px] text-[#8A6852] italic">No islands selected yet.</p>
-                )}
-              </div>
-            </div>
-
-            {/* Mythical Cards */}
-            <DeckSummarySection
-              title="Mythical Cards"
-              count={validation.counts.mythical}
-              quota={DECK_QUOTAS.mythical}
-              onJump={() => setActiveTab('mythical')}
-            >
-              {draftDeck.mythicalIds.length > 0 ? (
-                draftDeck.mythicalIds.map((mythicId) => {
-                  const profile = getUnitTacticalProfile(mythicId, 'allies');
-                  return (
-                    <DeckSummaryRow
-                      key={mythicId}
-                      label={profile.name}
-                      cost={profile.stats.cost}
-                      count={1}
-                      accentHex={hexNumberToCss(profile.accentHex)}
-                      onRemove={() => handleRemoveCard('mythical', mythicId)}
-                    />
-                  );
-                })
-              ) : (
-                <p className="text-[11px] text-[#8A6852] italic">
-                  Choose {DECK_QUOTAS.mythical} Mythical heroes.
-                </p>
-              )}
-            </DeckSummarySection>
-
-            {/* Unit Cards */}
-            <DeckSummarySection
-              title="Unit Cards"
-              count={validation.counts.unit}
-              quota={DECK_QUOTAS.unit}
-              onJump={() => setActiveTab('unit')}
-            >
-              {groupedUnits.length > 0 ? (
-                groupedUnits.map(({ id, count }) => {
-                  const def = getUnitDefinition(id as UnitId);
-                  const profile = getUnitTacticalProfile(def.id, 'allies');
-                  return (
-                    <DeckSummaryRow
-                      key={id}
-                      label={def.name}
-                      cost={profile.stats.cost}
-                      count={count}
-                      accentHex={hexNumberToCss(UNIT_CLASSES[def.unitClass].trimColorHex)}
-                      onRemove={() => handleRemoveCard('unit', id)}
-                    />
-                  );
-                })
-              ) : (
-                <p className="text-[11px] text-[#8A6852] italic">
-                  Add Frontiers, Weavers, or Fables.
-                </p>
-              )}
-            </DeckSummarySection>
-
-            {/* Makers */}
-            <DeckSummarySection
-              title="Makers Cards"
-              count={validation.counts.maker}
-              quota={DECK_QUOTAS.maker}
-              onJump={() => setActiveTab('maker')}
-            >
-              {groupedMakers.length > 0 ? (
-                groupedMakers.map(({ id, count }) => {
-                  const def = getUnitDefinition(id as UnitId);
-                  const profile = getUnitTacticalProfile(def.id, 'allies');
-                  return (
-                    <DeckSummaryRow
-                      key={id}
-                      label={def.name}
-                      cost={profile.stats.cost}
-                      count={count}
-                      accentHex={hexNumberToCss(UNIT_CLASSES.makers.trimColorHex)}
-                      onRemove={() => handleRemoveCard('maker', id)}
-                    />
-                  );
-                })
-              ) : (
-                <p className="text-[11px] text-[#8A6852] italic">
-                  Add {DECK_QUOTAS.maker} Maker builders.
-                </p>
-              )}
-            </DeckSummarySection>
-
-            {/* Tools */}
-            <DeckSummarySection
-              title="Tool Cards"
-              count={validation.counts.tool}
-              quota={DECK_QUOTAS.tool}
-              onJump={() => setActiveTab('tool')}
-            >
-              {groupedTools.length > 0 ? (
-                groupedTools.map(({ id, count }) => {
-                  const card = getSpecialCardDefinition('tool', id);
-                  if (!card) return null;
-                  return (
-                    <DeckSummaryRow
-                      key={id}
-                      label={card.name}
-                      cost={card.cost}
-                      count={count}
-                      accentHex={card.accentHex}
-                      onRemove={() => handleRemoveCard('tool', id)}
-                    />
-                  );
-                })
-              ) : (
-                <p className="text-[11px] text-[#8A6852] italic">
-                  Add {DECK_QUOTAS.tool} Tool cards.
-                </p>
-              )}
-            </DeckSummarySection>
-
-            {/* Food */}
-            <DeckSummarySection
-              title="Food Cards"
-              count={validation.counts.food}
-              quota={DECK_QUOTAS.food}
-              onJump={() => setActiveTab('food')}
-            >
-              {groupedFood.length > 0 ? (
-                groupedFood.map(({ id, count }) => {
-                  const card = getSpecialCardDefinition('food', id);
-                  if (!card) return null;
-                  return (
-                    <DeckSummaryRow
-                      key={id}
-                      label={card.name}
-                      cost={card.cost}
-                      count={count}
-                      accentHex={card.accentHex}
-                      onRemove={() => handleRemoveCard('food', id)}
-                    />
-                  );
-                })
-              ) : (
-                <p className="text-[11px] text-[#8A6852] italic">
-                  Add {DECK_QUOTAS.food} Food cards.
-                </p>
-              )}
-            </DeckSummarySection>
-          </aside>
+          </HudNotebookPanel>
         </div>
-      </div>
+      </main>
 
       {/* Optional 3D Model Preview Modal */}
       {previewTarget && (
@@ -1123,14 +1175,30 @@ export const DeckView: React.FC<DeckViewProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={`3D preview for ${previewTarget.title}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#382115]/50 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            e.stopPropagation();
+            playClickSfx(settings);
+            setPreviewTarget(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#382115]/55 backdrop-blur-sm p-4"
         >
-          <div className="w-full max-w-xl rounded-2xl crayon-paper overflow-hidden">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl rounded-2xl crayon-paper overflow-hidden"
+          >
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b-2 border-[#E5C6A4]">
               <div className="flex items-center gap-2.5">
-                <img src={UI_ICONS.recipes} alt="" aria-hidden="true" className="w-6 h-6 object-contain" />
+                <img
+                  src={UI_ICONS.recipes}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 object-contain"
+                />
                 <div>
-                  <h2 className="font-display text-lg font-bold text-[#382115]">{previewTarget.title}</h2>
+                  <h2 className="font-display text-lg font-bold text-[#382115]">
+                    {previewTarget.title}
+                  </h2>
                   <p className="text-xs text-[#6B4736]">{previewTarget.subtitle}</p>
                 </div>
               </div>
@@ -1157,6 +1225,7 @@ export const DeckView: React.FC<DeckViewProps> = ({
                 autoRotate={!settings.reducedMotion}
                 reducedMotion={settings.reducedMotion}
                 resetViewSignal={0}
+                qualityPreset={settings.qualityPreset}
               />
             </div>
             {previewTarget.kind === 'equipment' && (
@@ -1170,12 +1239,13 @@ export const DeckView: React.FC<DeckViewProps> = ({
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 };
 
-interface UnitPoolCardProps {
+interface CompactUnitPoolTileProps {
   unit: UnitDefinition;
+  portraitUrl?: string;
   copies: number;
   categoryFull: boolean;
   onAdd: () => void;
@@ -1183,8 +1253,9 @@ interface UnitPoolCardProps {
   onPreview: () => void;
 }
 
-const UnitPoolCard: React.FC<UnitPoolCardProps> = ({
+const CompactUnitPoolTile: React.FC<CompactUnitPoolTileProps> = ({
   unit,
+  portraitUrl,
   copies,
   categoryFull,
   onAdd,
@@ -1193,200 +1264,99 @@ const UnitPoolCard: React.FC<UnitPoolCardProps> = ({
 }) => {
   const profile = getUnitTacticalProfile(unit.id, 'allies');
   const classInfo = UNIT_CLASSES[unit.unitClass as UnitClassId];
-  const accentCss = hexNumberToCss(classInfo.trimColorHex);
+  const style = getVoxelCardStyle(unit.unitClass);
   const canAdd = !categoryFull && copies < DECK_MAX_CARD_COPIES;
 
   return (
     <div
       data-testid={`deck-unit-card-${unit.id}`}
-      className={`flex flex-col justify-between gap-2.5 rounded-xl border-2 p-3.5 transition-colors ${
+      className={`flex flex-col justify-between gap-1.5 rounded-xl border-2 p-2 transition-colors ${
         copies > 0
-          ? 'bg-[#FFF0C7] border-[#A55734] shadow-[0_3px_0_rgba(165,87,52,0.2)]'
+          ? 'bg-[#FFF0C7] border-[#A55734] shadow-[0_2px_0_rgba(165,87,52,0.2)]'
           : 'bg-[#FFFDF5] border-[#D8B48C] hover:border-[#BA7C4A]'
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <span
-            aria-hidden="true"
-            className="w-2.5 h-8 rounded-xs shrink-0 mt-0.5 border border-[#382115]/20"
-            style={{ backgroundColor: accentCss }}
+      <button
+        type="button"
+        onClick={onPreview}
+        title={`${unit.name} — Inspect 3D model`}
+        className="relative w-full aspect-[4/3] rounded-lg overflow-hidden border border-[#8A4E24]/30 cursor-pointer flex items-center justify-center"
+        style={{
+          background: `linear-gradient(180deg, ${style.topBgCss}22 0%, #FFF7E0 100%)`,
+        }}
+      >
+        {portraitUrl ? (
+          <img
+            src={portraitUrl}
+            alt={unit.name}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-top"
           />
-          <div className="min-w-0">
-            <div className="text-[11px] font-semibold text-[#7A5138] truncate">
-              {classInfo.name} · {profile.roleTag}
-            </div>
-            <h3 className="font-display text-sm sm:text-base font-bold text-[#382115] truncate">
-              {unit.name}
-            </h3>
-            <p className="text-xs text-[#6B4736] truncate">{unit.subtitle}</p>
-          </div>
-        </div>
-        <span className="inline-flex items-center gap-1 font-mono tabular-nums text-xs font-bold text-[#9A4E22] whitespace-nowrap">
-          <img src={UI_ICONS.pesos} alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
-          {profile.stats.cost} Pearls
+        ) : (
+          <img
+            src={
+              unit.unitClass === 'makers'
+                ? UI_ICONS.crafting
+                : unit.unitClass === 'frontiers'
+                  ? UI_ICONS.shield
+                  : unit.unitClass === 'weavers'
+                    ? UI_ICONS.talino
+                    : UI_ICONS.dahon
+            }
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="w-7 h-7 object-contain"
+          />
+        )}
+        <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-[#FFFDF5]/95 border border-[#C69163] font-mono tabular-nums text-[9px] font-black text-[#9A4E22]">
+          {profile.stats.cost}P
         </span>
+      </button>
+
+      <div className="min-w-0">
+        <h3 className="font-display text-xs font-bold text-[#382115] truncate">{unit.name}</h3>
+        <p className="text-[10px] text-[#6B4736] truncate">
+          {profile.isNoncombatant && profile.building
+            ? profile.building.name
+            : `${classInfo.name} · ${profile.roleTag}`}
+        </p>
       </div>
 
-      {profile.isNoncombatant && profile.building ? (
-        <>
-          <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-[#5C3A26] truncate">
-            <span className="font-bold text-[#8A4414]">Noncombatant</span>
-            <span aria-hidden="true" className="text-[#BA7C4A]">·</span>
-            <span className="truncate font-semibold">{profile.building.name}</span>
-            <span aria-hidden="true" className="text-[#BA7C4A]">·</span>
-            <span className="shrink-0">{profile.building.targeting}</span>
-          </div>
-
-          <p className="text-[11px] text-[#6B4736] leading-snug line-clamp-2">
-            <span className="text-[#8A4414] font-bold">
-              {profile.building.passiveName}:
-            </span>{' '}
-            {profile.building.passiveSummary}
-          </p>
-        </>
-      ) : (
-        <>
-          <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums font-semibold text-[#4A2D1B]">
-            <span className="inline-flex items-center gap-1">
-              <img src={UI_ICONS.hp} alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
-              HP {profile.stats.hp}
-            </span>
-            <span aria-hidden="true" className="text-[#BA7C4A]">·</span>
-            <span className="inline-flex items-center gap-1">
-              <img src={UI_ICONS.hit} alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
-              ATK {profile.stats.attack}
-            </span>
-            <span aria-hidden="true" className="text-[#BA7C4A]">·</span>
-            <span className="inline-flex items-center gap-1">
-              <img src={UI_ICONS.shield} alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
-              DEF {profile.stats.defense}
-            </span>
-            <span aria-hidden="true" className="text-[#BA7C4A]">·</span>
-            <span>{profile.stats.range}</span>
-          </div>
-
-          <p className="text-[11px] text-[#6B4736] leading-snug line-clamp-2">
-            <span className="text-[#8A4414] font-bold">
-              {profile.abilities[0]?.name ?? 'Trait'}:
-            </span>{' '}
-            {profile.abilities[0]?.summary}
-          </p>
-        </>
-      )}
-
-      <div className="flex items-center justify-between gap-2 pt-1">
+      <div className="flex items-center justify-between gap-1 pt-0.5">
         <button
           type="button"
+          aria-label={`Inspect ${unit.name} 3D model`}
           onClick={onPreview}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg crayon-btn-secondary text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center justify-center w-7 h-7 rounded-lg crayon-btn-secondary cursor-pointer"
         >
-          <Eye className="w-3.5 h-3.5" />
-          3D
+          <Eye className="w-3 h-3" />
         </button>
 
-        <div className="flex items-center gap-2">
-          <span className="font-mono tabular-nums text-xs text-[#6B4736]">
+        <div className="flex items-center gap-1">
+          <span className="font-mono tabular-nums text-[10.5px] font-bold text-[#6B4736]">
             <strong className="text-[#382115]">{copies}</strong>/{DECK_MAX_CARD_COPIES}
           </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label={`Remove ${unit.name}`}
-              disabled={copies === 0}
-              onClick={onRemove}
-              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border-2 border-[#D8B48C] bg-[#FFFDF5] text-[#382115] hover:border-[#D45B6E] hover:bg-[#FFE6EA] hover:text-[#7A1E2E] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label={`Add ${unit.name}`}
-              disabled={!canAdd}
-              onClick={onAdd}
-              className="inline-flex items-center justify-center w-9 h-9 rounded-lg crayon-btn-primary disabled:bg-[#EDE0C6] disabled:border-[#CCA885] disabled:text-[#8A6D57] disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            aria-label={`Remove ${unit.name}`}
+            disabled={copies === 0}
+            onClick={onRemove}
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-[#D8B48C] bg-[#FFFDF5] text-[#382115] hover:border-[#D45B6E] hover:bg-[#FFE6EA] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <Minus className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Add ${unit.name}`}
+            disabled={!canAdd}
+            onClick={onAdd}
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg crayon-btn-primary disabled:bg-[#EDE0C6] disabled:border-[#CCA885] disabled:text-[#8A6D57] disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
+          >
+            <Plus className="w-3 h-3" />
+          </button>
         </div>
       </div>
     </div>
   );
 };
-
-interface DeckSummarySectionProps {
-  title: string;
-  count: number;
-  quota: number;
-  onJump: () => void;
-  children: React.ReactNode;
-}
-
-const DeckSummarySection: React.FC<DeckSummarySectionProps> = ({
-  title,
-  count,
-  quota,
-  onJump,
-  children,
-}) => {
-  const complete = count === quota;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <button
-        type="button"
-        onClick={onJump}
-        className="flex items-center justify-between text-left text-xs font-bold uppercase tracking-wider text-[#6B4736] hover:text-[#9A4E22] cursor-pointer"
-      >
-        <span>{title}</span>
-        <span className={`font-mono tabular-nums ${complete ? 'text-[#1D6F4B]' : 'text-[#9A4E22]'}`}>
-          {count}/{quota}
-        </span>
-      </button>
-      <div className="flex flex-col gap-1">{children}</div>
-    </div>
-  );
-};
-
-interface DeckSummaryRowProps {
-  label: string;
-  cost: number;
-  count: number;
-  accentHex: string;
-  onRemove: () => void;
-}
-
-const DeckSummaryRow: React.FC<DeckSummaryRowProps> = ({
-  label,
-  cost,
-  count,
-  accentHex,
-  onRemove,
-}) => (
-  <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg border border-[#D8B48C] bg-[#FFFDF5] text-xs">
-    <div className="flex items-center gap-2 min-w-0">
-      <span
-        aria-hidden="true"
-        className="w-2 h-2 rounded-xs shrink-0 border border-[#382115]/20"
-        style={{ backgroundColor: accentHex }}
-      />
-      <span className="truncate font-medium text-[#382115]">{label}</span>
-    </div>
-    <div className="flex items-center gap-2 shrink-0">
-      <span className="font-mono tabular-nums text-[11px] font-semibold text-[#7A5138]">{cost}P</span>
-      {count > 1 && (
-        <span className="font-mono tabular-nums text-[11px] font-bold text-[#9A4E22]">
-          ×{count}
-        </span>
-      )}
-      <button
-        type="button"
-        aria-label={`Remove one ${label}`}
-        onClick={onRemove}
-        className="p-0.5 text-[#8A6852] hover:text-[#B22238] cursor-pointer"
-      >
-        <X className="w-3.5 h-3.5" />
-      </button>
-    </div>
-  </div>
-);

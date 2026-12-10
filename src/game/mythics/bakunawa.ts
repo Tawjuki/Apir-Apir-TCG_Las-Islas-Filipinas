@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   createMythicScaffold,
+  evalBeatStrikeEnvelope,
   type MythicHeroVisual,
 } from './shared';
 import { VoxelSculptGrid, lerpHex } from './voxelGrid';
@@ -530,62 +531,149 @@ export function createMythicHeroBakunawa(
   const windSample = { windX: 0, windZ: 0, gust: 0 };
   const clothPreset = SECONDARY_SPRING_PRESETS.flowingCloth;
   const leatherPreset = SECONDARY_SPRING_PRESETS.mediumLeather;
+  const baseShadowR = scaffold.shadowMesh.scale.x || 5.4;
+  const attackEnv = { anticipation: 0, strike: 0, recoil: 0, progress: 0, beatIndex: 0 };
+  let walkBlend = 0;
+  let attackBlend = 0;
+  let defeatBlend = 0;
 
   return scaffold.finalize(
     eyesOpenGroup,
     eyesClosedGroup,
-    (dt, elapsed) => {
+    (dt, elapsed, animState, animElapsed) => {
+      const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
+      const damp = (cur: number, tgt: number, rate: number) =>
+        safeDt <= 0 ? tgt : cur + (tgt - cur) * (1 - Math.exp(-rate * safeDt));
+
+      walkBlend = damp(walkBlend, animState === 'walk' ? 1 : 0, 9.5);
+      attackBlend = damp(attackBlend, animState === 'attack' ? 1 : 0, 14.0);
+      defeatBlend = damp(defeatBlend, animState === 'defeat' ? 1 : 0, 7.5);
+      const defeatDrop = animState === 'defeat' ? Math.min(1, animElapsed / 0.52) * defeatBlend : defeatBlend;
+
+      // Reset base pivots before layering articulated pose
+      rootBody.position.set(0, 0, 0);
+      rootBody.rotation.set(0, 0, 0);
       torsoPivot.position.set(0.023 * U, JOINT_Y + 0.041 * U, JOINT_Z + 0.019 * U);
       torsoPivot.rotation.set(0, 0, 0);
       headPivot.rotation.set(0, 0, 0);
       tailPivot.position.set(-0.019 * U, JOINT_Y + 0.029 * U, JOINT_Z - 0.023 * U);
       tailPivot.rotation.set(0, 0, 0);
       moonOrbGroup.position.set(MOON_BASE_X, MOON_BASE_Y, MOON_BASE_Z);
+      tideWakeGroup.position.set(-0.011 * U, (1.0 + 0.017) * U, -0.013 * U);
+      tideWakeGroup.scale.set(1, 1, 1);
 
-      const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
+      // Base idle breath
       const wave = Math.sin(elapsed * 2.2);
       const cosWave = Math.cos(elapsed * 2.2);
-      torsoPivot.position.y = JOINT_Y + 0.041 * U + wave * 1.15 * U;
-      torsoPivot.rotation.x = cosWave * 0.045;
-      torsoPivot.rotation.y = Math.sin(elapsed * 1.15) * 0.1;
-      torsoPivot.rotation.z = Math.cos(elapsed * 1.15) * 0.045;
+      const idleScale = Math.max(0, 1 - defeatDrop * 0.9);
+      let torsoY = JOINT_Y + 0.041 * U + wave * 1.15 * U * idleScale;
+      let torsoZ = JOINT_Z + 0.019 * U;
+      let torsoRotX = cosWave * 0.045 * idleScale;
+      let torsoRotY = Math.sin(elapsed * 1.15) * 0.1 * idleScale;
+      let torsoRotZ = Math.cos(elapsed * 1.15) * 0.045 * idleScale;
+      let headRotX = Math.sin(elapsed * 1.4 - 0.5) * 0.06 * idleScale;
+      let headRotY = Math.sin(elapsed * 1.15 + 0.4) * 0.11 * idleScale;
+      let tailTargetPitch = -cosWave * 0.035;
+      let tailTargetYaw = Math.sin(elapsed * 1.15 - 0.7) * 0.14;
+      let tailTargetRoll = 0;
+      let jawTarget = 0.14 + (0.5 + 0.5 * Math.sin(elapsed * 1.6)) * 0.25;
+      let bodyLiftY = 0;
 
-      headPivot.rotation.x = Math.sin(elapsed * 1.4 - 0.5) * 0.06;
-      headPivot.rotation.y = Math.sin(elapsed * 1.15 + 0.4) * 0.11;
+      // Flying walk: Bakunawa rises airborne and glides in an undulating sky S-wave
+      if (walkBlend > 0.002) {
+        const w = walkBlend;
+        const flyTime = elapsed * 5.0;
+        const sWave = Math.sin(flyTime);
+        const sCos = Math.cos(flyTime);
+        const swoopLift = 2.65 + Math.sin(elapsed * 2.7) * 0.3;
+        bodyLiftY += swoopLift * w;
+        torsoRotX = torsoRotX * (1 - w) + (0.24 + Math.sin(flyTime - 0.45) * 0.07) * w;
+        torsoRotY = torsoRotY * (1 - w) + sWave * 0.22 * w;
+        torsoRotZ = torsoRotZ * (1 - w) + sCos * 0.16 * w;
+        // Counter-pitch and counter-yaw head to lock fierce dragon gaze forward
+        headRotX = headRotX * (1 - w) + (-0.2 + Math.cos(flyTime - 0.65) * 0.06) * w;
+        headRotY = headRotY * (1 - w) + (-sWave * 0.16) * w;
+        tailTargetPitch = tailTargetPitch * (1 - w) + (-0.08 + Math.sin(flyTime - 1.1) * 0.08) * w;
+        tailTargetYaw = tailTargetYaw * (1 - w) + Math.sin(flyTime - 1.35) * 0.34 * w;
+        tailTargetRoll = sCos * 0.15 * w;
+        jawTarget = jawTarget * (1 - w) + (0.24 + (0.5 + 0.5 * Math.sin(flyTime * 0.5)) * 0.18) * w;
+
+        // Compress surf wake into a swirling aerial moon-mist vortex under the flying serpent
+        tideWakeGroup.scale.set(1 - 0.34 * w, 1 - 0.55 * w, 1 - 0.34 * w);
+        tideWakeGroup.position.y = (1.0 + 1.4 * w) * U;
+      }
+
+      // Attack: coiled S-recoil followed by snapping fang lunge at beatPeak 0.46
+      if (attackBlend > 0.002) {
+        evalBeatStrikeEnvelope(animElapsed, [0.46], 0.72, attackEnv);
+        const a = attackBlend;
+        const { anticipation, strike, recoil } = attackEnv;
+        bodyLiftY += (0.85 * anticipation + 0.45 * strike) * a;
+        torsoZ += (-1.8 * anticipation + 5.2 * strike - 1.1 * recoil) * U * a;
+        torsoRotX += (-0.24 * anticipation + 0.36 * strike - 0.1 * recoil) * a;
+        torsoRotY += (0.14 * anticipation - 0.12 * strike) * a;
+        headRotX += (-0.22 * anticipation + 0.18 * strike) * a;
+        tailTargetPitch += (0.16 * anticipation - 0.24 * strike) * a;
+        jawTarget = jawTarget * (1 - a) + (0.18 + 0.56 * anticipation + 0.06 * strike) * a;
+      }
+
+      // Defeat: spiral settle onto belly, slack jaw, dimmed moon glow (strictly minY >= 0)
+      if (defeatDrop > 0.002) {
+        const d = defeatDrop;
+        bodyLiftY = bodyLiftY * (1 - d) + 0.24 * d;
+        torsoY -= 1.2 * U * d;
+        torsoRotX += 0.34 * d;
+        torsoRotZ += 0.28 * d;
+        headRotX += 0.26 * d;
+        headRotY -= 0.22 * d;
+        tailTargetPitch -= 0.16 * d;
+        tailTargetRoll -= 0.22 * d;
+        jawTarget = jawTarget * (1 - d) + 0.46 * d;
+        tideWakeGroup.scale.setScalar(Math.max(0.45, 1 - 0.45 * d));
+      }
+
+      rootBody.position.y = bodyLiftY;
+      torsoPivot.position.set(0.023 * U, torsoY, torsoZ);
+      torsoPivot.rotation.set(torsoRotX, torsoRotY, torsoRotZ);
+      headPivot.rotation.set(headRotX, headRotY, 0);
+
+      // Shrink/soften ground shadow proportionally to airborne height
+      const shadowScale = baseShadowR * Math.max(0.62, 1 - Math.min(1, bodyLiftY / 2.2) * 0.28);
+      scaffold.shadowMesh.scale.set(shadowScale, 1, shadowScale);
 
       sampleSettlementWind(podiumCenter.x, podiumCenter.z, elapsed, 5.5, windSample);
 
-      const jawCycle = 0.5 + 0.5 * Math.sin(elapsed * 1.6);
-      stepSpring2D(jawSpring, safeDt, 0.14 + jawCycle * 0.25, 0, 0, 0, leatherPreset);
+      stepSpring2D(jawSpring, safeDt, jawTarget, 0, 0, 0, leatherPreset);
       jawPivot.rotation.x = jawSpring.angleX;
 
       stepSpring2D(
         tailSpring,
         safeDt,
-        -cosWave * 0.035 + windSample.windX * 0.03 * clothPreset.windScale,
-        windSample.windZ * 0.03 * clothPreset.windScale,
+        tailTargetPitch + windSample.windX * 0.03 * clothPreset.windScale,
+        tailTargetRoll + windSample.windZ * 0.03 * clothPreset.windScale,
         0,
         0,
         clothPreset,
-        Math.sin(elapsed * 1.15 - 0.7) * 0.14
+        tailTargetYaw
       );
-      tailPivot.position.y = JOINT_Y + 0.029 * U + wave * 1.05 * U;
+      tailPivot.position.y = JOINT_Y + 0.029 * U + wave * 1.05 * U * idleScale;
       tailPivot.rotation.set(tailSpring.angleX, tailSpring.yaw, tailSpring.angleZ);
-      tideWakeGroup.rotation.y = elapsed * 1.05;
+      tideWakeGroup.rotation.y = elapsed * (1.05 + walkBlend * 1.15) * (1 - defeatDrop * 0.8);
 
-      moonOrbGroup.position.y = MOON_BASE_Y + Math.sin(elapsed * 2.1) * 0.24;
-      moonOrbGroup.rotation.y = elapsed * 0.65;
-      const orbPulse = 1 + Math.sin(elapsed * 2.9) * 0.05;
+      const moonSpeed = 1 + walkBlend * 0.45 - defeatDrop * 0.7;
+      moonOrbGroup.position.y = MOON_BASE_Y + Math.sin(elapsed * 2.1) * 0.24 * idleScale - defeatDrop * 2.2 * U;
+      moonOrbGroup.rotation.y = elapsed * 0.65 * moonSpeed;
+      const orbPulse = (1 + Math.sin(elapsed * 2.9) * 0.05) * (1 - defeatDrop * 0.22);
       moonOrbGroup.scale.setScalar(orbPulse);
-      tideVortexGroup.rotation.y = -elapsed * 1.75;
+      tideVortexGroup.rotation.y = -elapsed * 1.75 * moonSpeed;
       tideVortexGroup.rotation.x = Math.sin(elapsed * 1.35) * 0.12;
 
       for (let i = 0; i < moonSplinters.length; i++) {
         const sp = moonSplinters[i];
-        const ang = sp.phaseOffset + elapsed * 1.35;
+        const ang = sp.phaseOffset + elapsed * 1.35 * moonSpeed;
         sp.node.position.set(
           Math.cos(ang) * sp.radius * U,
-          Math.sin(elapsed * 2.2 + i * 2.4) * 2.4 * U,
+          Math.sin(elapsed * 2.2 + i * 2.4) * 2.4 * U * (1 - defeatDrop * 0.75),
           Math.sin(ang) * sp.radius * U
         );
         sp.node.rotation.set(elapsed * 1.8 + i, elapsed * 1.1, 0.35);
@@ -594,16 +682,18 @@ export function createMythicHeroBakunawa(
       for (let i = 0; i < moonDroplets.length; i++) {
         const d = moonDroplets[i];
         const cycle = (elapsed * 0.55 + i / moonDroplets.length) % 1;
-        const ang = d.phaseOffset + elapsed * 2.0;
+        const ang = d.phaseOffset + elapsed * 2.0 * moonSpeed;
         d.node.position.set(
           Math.cos(ang) * (7.2 + cycle * 1.8) * U,
-          (-3.2 + cycle * 6.8) * U,
+          (-3.2 + cycle * 6.8) * U * (1 - defeatDrop * 0.7),
           Math.sin(ang) * (7.2 + cycle * 1.8) * U
         );
-        d.node.scale.setScalar(0.55 + Math.sin(cycle * Math.PI) * 0.55);
+        d.node.scale.setScalar((0.55 + Math.sin(cycle * Math.PI) * 0.55) * (1 - defeatDrop * 0.65));
       }
 
-      materials.emissive.emissiveIntensity = 1.4 + Math.sin(elapsed * 2.8) * 0.22;
+      materials.emissive.emissiveIntensity =
+        (1.4 + Math.sin(elapsed * 2.8) * 0.22 + attackEnv.strike * attackBlend * 0.55) *
+        (1 - defeatDrop * 0.8);
     }
   );
 }

@@ -208,7 +208,12 @@ service cloud.firestore {
     match /matches/{matchId} {
       allow get: if isValidId(matchId)
         && isVerifiedUser()
-        && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid);
+        && (
+          resource == null
+          || existing().hostUid == request.auth.uid
+          || existing().guestUid == request.auth.uid
+          || (existing().status == 'waiting' && existing().guestUid == '')
+        );
 
       allow list: if isVerifiedUser()
         && (resource.data.hostUid == request.auth.uid || resource.data.guestUid == request.auth.uid);

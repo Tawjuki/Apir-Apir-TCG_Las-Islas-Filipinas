@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as THREE from 'three';
 import { RoguelikeBuffModal } from '../components/RoguelikeBuffModal';
+import { PlayBattleHud } from '../components/play/PlayBattleHud';
 import { buildVoxelCardGeometryByClass, VOXEL_CARD_CLASS_STYLES } from './voxelCard';
 import {
   AI_PREP_DURATION_SEC,
@@ -1695,5 +1696,58 @@ test('5-HP Crafting match rule deducts 1 HP per lost clash until reaching 0 HP f
   assert.equal(defeatState.playerHp, 0);
   assert.equal(defeatState.outcome, 'defeat');
   assert.equal(defeatState.phase, 'finished');
+});
+
+test('battleUnitProfiles and PlayBattleHud expose live unit HP bars instead of point scores alongside Round Stage Timer', () => {
+  const lanes = createBattleLanes(PLAYER_DEPLOYMENT_ZONE);
+  const state = createLaneBattleState(lanes);
+  state.hand = ['pulis', 'apolaki', ...state.hand.slice(2)];
+  state.pearls = MAX_PEARLS;
+  assert.equal(deployHandCard(state, 0, 0, -48, 0).ok, true);
+  assert.equal(deployHandCard(state, 1, 0, -42, 0).ok, true);
+
+  const enemy = createUnitEntity(state, 'sundalo', 'systema', 0, 42, 0);
+  state.units.push(enemy);
+  state.phase = 'battle';
+
+  const allyUnit = state.units.find((u) => u.unitId === 'pulis')!;
+  allyUnit.hp = Math.max(1, Math.floor(allyUnit.maxHp / 2));
+
+  const hud = getLaneBattleHudSnapshot(state);
+  assert.ok(hud.battleUnitProfiles.length >= 3);
+  const pulisProfile = hud.battleUnitProfiles.find((p) => p.unitId === 'pulis');
+  const enemyProfile = hud.battleUnitProfiles.find((p) => p.faction === 'systema');
+  assert.ok(pulisProfile);
+  assert.equal(pulisProfile.hp, allyUnit.hp);
+  assert.equal(pulisProfile.maxHp, allyUnit.maxHp);
+  assert.ok(enemyProfile);
+
+  const html = renderToStaticMarkup(
+    React.createElement(PlayBattleHud, {
+      battleHud: hud,
+      battlePaused: false,
+      inspectingCharacter: false,
+      settings: {
+        masterVolume: 70,
+        sfxEnabled: true,
+        reducedMotion: false,
+        qualityPreset: 'high',
+      },
+      onFinishPlayerPrep: () => {},
+      onTogglePause: () => {},
+      onResetBattle: () => {},
+      onSwitchIsland: () => {},
+      onSetSquadFormation: () => {},
+    })
+  );
+
+  assert.match(html, /data-testid="turn-phase-hud"/);
+  assert.match(html, />ROUND<\/span>/);
+  assert.match(html, />STAGE<\/span>/);
+  assert.match(html, />TIMER<\/span>/);
+  assert.match(html, /data-testid="battle-unit-profiles"/);
+  assert.match(html, /role="progressbar"/);
+  assert.match(html, new RegExp(`${allyUnit.hp}/${allyUnit.maxHp}`));
+  assert.equal(html.includes('0 pts'), false);
 });
 

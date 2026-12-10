@@ -158,42 +158,39 @@ export function buildArPlacementZoneLayout(
   const reqCardH = boardConfig.cardHeightInches ?? PHYSICAL_CARD_HEIGHT_INCHES;
   const cardAspect = reqCardH / Math.max(0.25, reqCardW);
 
-  // Leave corner marker clearance along left/right edges while using center span cleanly
-  const marginX = Math.max(0.75, bw * 0.075);
-  const marginY = Math.max(0.38, bh * 0.055);
-  const usableW = Math.max(4.2, bw - marginX * 2);
-  const usableH = Math.max(3.6, bh - marginY * 2);
-
-  const zoneGapX = Math.min(0.42, usableW * 0.04);
+  // Match the 3D CardDropZone3D viewport framing inside the 1200x928 stage:
+  // 3 zones centered at 16.7%, 50.0%, 83.3% width; each zone holds Mythical (top), 2x2 Units (mid), Maker (bottom).
+  const usableW = bw * 0.9;
+  const zoneGapX = bw * 0.036;
   const zoneW = (usableW - zoneGapX * 2) / 3;
 
-  // Keep true 1.0" x 1.5" card size on 12"x7"+ boards; shrink proportionally only on ultra-compact boards
   const maxFitCardW = (zoneW - 0.36) * 0.5;
-  const maxFitCardH = (usableH - 0.56) / 3;
+  const maxFitCardH = (bh * 0.86) / 4;
   const cardW = Math.min(reqCardW, maxFitCardW, maxFitCardH / cardAspect);
   const cardH = cardW * cardAspect;
 
-  const colGapX = Math.max(0.18, Math.min(0.32, (zoneW - cardW * 2) * 0.38));
-  const rowGapY = Math.max(0.18, Math.min(0.36, (usableH - cardH * 3) / 3));
-  const totalGridH = cardH * 3 + rowGapY * 2;
-  const topStartY = marginY + Math.max(0, (usableH - totalGridH) * 0.5);
+  const landscapeW = Math.min(zoneW - 0.16, cardH);
+  const landscapeH = Math.min(bh * 0.165, cardW);
 
-  const rowCentersY = [
-    topStartY + cardH * 0.5,
-    topStartY + cardH * 1.5 + rowGapY,
-    topStartY + cardH * 2.5 + rowGapY * 2,
-  ] as const;
+  // Exact vertical centers matching CardDropZone3D camera projection onto calibrated board
+  const mythicCenterY = bh * 0.1886;
+  const unitRow1CenterY = bh * 0.4077;
+  const unitRow2CenterY = bh * 0.6384;
+  const makerCenterY = bh * 0.8114;
+
+  const zoneCenterXs = [bw * 0.167, bw * 0.5, bw * 0.833] as const;
+  const colHalfOffset = Math.min(bw * 0.0535, Math.max(cardW * 0.5 + 0.09, zoneW * 0.24));
 
   const zoneLabels = ['Zone 1', 'Zone 2', 'Zone 3'] as const;
   const zones: ArPlacementZoneBox[] = [];
   const slots: ArPlacementSlotSpec[] = [];
 
   for (let z = 0 as 0 | 1 | 2; z < 3; z = (z + 1) as 0 | 1 | 2) {
-    const zx0 = marginX + z * (zoneW + zoneGapX);
-    const zx1 = zx0 + zoneW;
-    const zCenterX = (zx0 + zx1) * 0.5;
-    const zy0 = Math.max(0.18, topStartY - 0.18);
-    const zy1 = Math.min(bh - 0.18, topStartY + totalGridH + 0.18);
+    const zCenterX = zoneCenterXs[z];
+    const zx0 = Math.max(0.08, zCenterX - zoneW * 0.5);
+    const zx1 = Math.min(bw - 0.08, zCenterX + zoneW * 0.5);
+    const zy0 = Math.max(0.12, mythicCenterY - landscapeH * 0.62);
+    const zy1 = Math.min(bh - 0.12, makerCenterY + landscapeH * 0.62);
 
     zones.push({
       zoneIndex: z,
@@ -206,47 +203,45 @@ export function buildArPlacementZoneLayout(
       ],
     });
 
-    const leftColX = zCenterX - (cardW * 0.5 + colGapX * 0.5);
-    const rightColX = zCenterX + (cardW * 0.5 + colGapX * 0.5);
+    const leftColX = zCenterX - colHalfOffset;
+    const rightColX = zCenterX + colHalfOffset;
 
-    const addSlot = (spec: Omit<ArPlacementSlotSpec, 'widthInches' | 'heightInches' | 'cornersBoardNorm'>) => {
+    const addSlot = (
+      spec: Omit<ArPlacementSlotSpec, 'widthInches' | 'heightInches' | 'cornersBoardNorm'>,
+      widthInches = cardW,
+      heightInches = cardH
+    ) => {
       const slotCfg: PhysicalCardSlotConfig = {
         centerXInches: spec.centerXInches,
         centerYInches: spec.centerYInches,
-        widthInches: cardW,
-        heightInches: cardH,
+        widthInches,
+        heightInches,
       };
       slots.push({
         ...spec,
-        widthInches: cardW,
-        heightInches: cardH,
+        widthInches,
+        heightInches,
         cornersBoardNorm: getScanningSlotCornersBoardNorm(boardConfig, slotCfg),
       });
     };
 
-    // Row 0: Mythical (left) & Maker (right)
-    addSlot({
-      id: `z${z}-mythical`,
-      zoneIndex: z,
-      sectionIndex: 3,
-      slotIndex: z,
-      category: 'mythical',
-      label: 'Mythic',
-      centerXInches: leftColX,
-      centerYInches: rowCentersY[0],
-    });
-    addSlot({
-      id: `z${z}-maker`,
-      zoneIndex: z,
-      sectionIndex: 4,
-      slotIndex: z,
-      category: 'maker',
-      label: 'Maker',
-      centerXInches: rightColX,
-      centerYInches: rowCentersY[0],
-    });
+    // Top Center Row: Orange Mythical Slot (landscape)
+    addSlot(
+      {
+        id: `z${z}-mythical`,
+        zoneIndex: z,
+        sectionIndex: 3,
+        slotIndex: z,
+        category: 'mythical',
+        label: 'Mythic',
+        centerXInches: zCenterX,
+        centerYInches: mythicCenterY,
+      },
+      landscapeW,
+      landscapeH
+    );
 
-    // Row 1 & Row 2: 4 Unit Slots (also paired Tool/Food drop targets)
+    // Middle 2x2 Portrait Unit Slots (also paired Tool/Food drop targets)
     addSlot({
       id: `z${z}-u0`,
       zoneIndex: z,
@@ -255,7 +250,7 @@ export function buildArPlacementZoneLayout(
       category: 'unit',
       label: 'Unit 1',
       centerXInches: leftColX,
-      centerYInches: rowCentersY[1],
+      centerYInches: unitRow1CenterY,
     });
     addSlot({
       id: `z${z}-u1`,
@@ -265,7 +260,7 @@ export function buildArPlacementZoneLayout(
       category: 'unit',
       label: 'Unit 2',
       centerXInches: rightColX,
-      centerYInches: rowCentersY[1],
+      centerYInches: unitRow1CenterY,
     });
     addSlot({
       id: `z${z}-u2`,
@@ -275,7 +270,7 @@ export function buildArPlacementZoneLayout(
       category: 'unit',
       label: 'Unit 3',
       centerXInches: leftColX,
-      centerYInches: rowCentersY[2],
+      centerYInches: unitRow2CenterY,
     });
     addSlot({
       id: `z${z}-u3`,
@@ -285,8 +280,24 @@ export function buildArPlacementZoneLayout(
       category: 'unit',
       label: 'Unit 4',
       centerXInches: rightColX,
-      centerYInches: rowCentersY[2],
+      centerYInches: unitRow2CenterY,
     });
+
+    // Bottom Center Row: Green Maker Slot (landscape)
+    addSlot(
+      {
+        id: `z${z}-maker`,
+        zoneIndex: z,
+        sectionIndex: 4,
+        slotIndex: z,
+        category: 'maker',
+        label: 'Maker',
+        centerXInches: zCenterX,
+        centerYInches: makerCenterY,
+      },
+      landscapeW,
+      landscapeH
+    );
   }
 
   return {
@@ -300,13 +311,13 @@ export function buildArPlacementZoneLayout(
 
 /**
  * Matches a normalized [0..1] board coordinate (typically a detected physical card's center)
- * to the nearest 1.0" x 1.5" physical placement slot inside the ArUco zone.
+ * to the nearest physical placement slot inside the ArUco zone.
  */
 export function findPlacementSlotAtBoardNorm(
   boardNorm: Point2D,
   boardConfig: PhysicalBoardConfig,
   cardCategory?: 'unit' | 'maker' | 'mythical' | 'tool' | 'food',
-  toleranceInches = 0.28
+  toleranceInches = 0.34
 ): { slot: ArPlacementSlotSpec; targetSectionIndex: number; targetSlotIndex: number } | null {
   if (
     boardNorm.x < 0 ||

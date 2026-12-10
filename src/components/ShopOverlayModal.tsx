@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { X } from 'lucide-react';
 import { playClickSfx, playHoverSfx } from '../game/audio';
-import { detectSoftwareGl } from '../game/playSceneHelpers';
+import { detectSoftwareGl, resolveRenderQualityProfile } from '../game/qualityProfile';
 import { createShopCabinet3D, SHOP_CABINET_SLOT_COUNT } from '../game/shopCabinet3d';
 import { UI_ICONS } from '../game/uiIcons';
 import type { GameSettings } from '../game/types';
@@ -40,10 +40,14 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareGl();
+    const qualityProfile = resolveRenderQualityProfile(
+      settingsRef.current.qualityPreset,
+      isSoftwareGl
+    );
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
+        antialias: qualityProfile.antialias,
         alpha: true,
         powerPreference: 'high-performance',
       });
@@ -55,8 +59,8 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.setPixelRatio(qualityProfile.getPixelRatio(window.devicePixelRatio || 1));
+    renderer.shadowMap.enabled = qualityProfile.shadowsEnabled;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setClearColor(0x000000, 0);
 
@@ -79,9 +83,12 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
 
     const keyLight = new THREE.DirectionalLight(0xffebcc, 1.85);
     keyLight.position.set(-28, 36, 52);
-    keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.width = 512;
-    keyLight.shadow.mapSize.height = 512;
+    keyLight.castShadow = qualityProfile.shadowsEnabled;
+    const modalShadowSize = qualityProfile.shadowsEnabled
+      ? Math.min(512, qualityProfile.shadowMapSize)
+      : 256;
+    keyLight.shadow.mapSize.width = modalShadowSize;
+    keyLight.shadow.mapSize.height = modalShadowSize;
     keyLight.shadow.bias = -0.0005;
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
@@ -101,10 +108,15 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
 
     const camera = new THREE.PerspectiveCamera(FOV_DEG, 1, 0.5, 300);
 
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const shopCabinet = createShopCabinet3D(!isSoftwareGl, !isSoftwareGl, maxAniso, {
-      mountMode: 'center_front',
-    });
+    const maxAniso = qualityProfile.getMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
+    const shopCabinet = createShopCabinet3D(
+      !qualityProfile.isLow,
+      qualityProfile.shadowsEnabled,
+      maxAniso,
+      {
+        mountMode: 'center_front',
+      }
+    );
     scene.add(shopCabinet.group);
 
     const updateCameraFit = () => {
@@ -128,7 +140,7 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
       resizeObs.observe(container);
     }
 
-    if (!isSoftwareGl) {
+    if (qualityProfile.enableShaderPrewarm) {
       renderer.compile(scene, camera);
     }
 
@@ -311,11 +323,11 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
         playClickSfx(settings);
         onClose();
       }}
-      className="fixed inset-0 z-30 flex flex-col items-center justify-center bg-[#382115]/45 backdrop-blur-xs coin-backdrop-dim px-4 py-4 select-none"
+      className="fixed inset-0 z-30 flex flex-col items-center justify-center storybook-overlay-backdrop coin-backdrop-dim px-4 py-4 select-none"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative flex flex-col items-center justify-center w-full max-w-[820px]"
+        className="relative flex flex-col items-center justify-center w-full max-w-[780px]"
       >
         <button
           type="button"
@@ -325,44 +337,48 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
             playClickSfx(settings);
             onClose();
           }}
-          className="crayon-hud absolute top-1 right-1 sm:top-2 sm:right-2 z-10 inline-flex items-center justify-center w-10 h-10 rounded-xl text-[#382115] hover:border-[#A55734] hover:bg-[#FFF0CC] transition-colors cursor-pointer"
+          className="storybook-btn-back absolute top-1 right-1 sm:top-2 sm:right-2 z-10 inline-flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
 
         {webglFailed ? (
-          <div className="crayon-paper w-full max-w-md p-6 rounded-3xl text-center space-y-3">
-            <img
-              src={UI_ICONS.tyangge}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="w-10 h-10 object-contain mx-auto"
-            />
-            <h2 className="font-display text-xl font-extrabold text-[#382115]">Shop Cabinet</h2>
-            <p className="text-sm text-[#5C3A28]">
-              {SHOP_CABINET_SLOT_COUNT} display slots ready · {pearls}/{maxPearls} Pearls
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                playClickSfx(settings);
-                onClose();
-              }}
-              className="crayon-btn-primary px-5 py-2.5 rounded-xl text-sm font-bold cursor-pointer"
-            >
-              Close
-            </button>
+          <div className="storybook-overlay-panel w-full max-w-md overflow-hidden text-center">
+            <div className="storybook-overlay-header px-5 py-3 flex items-center justify-center gap-2">
+              <img
+                src={UI_ICONS.tyangge}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 object-contain"
+              />
+              <h2 className="font-display text-lg font-extrabold text-[#382115]">Shop Cabinet</h2>
+            </div>
+            <div className="storybook-lined-paper p-5 space-y-3">
+              <p className="text-sm text-[#5C3A28]">
+                {SHOP_CABINET_SLOT_COUNT} display slots ready · {pearls}/{maxPearls} Pearls
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  playClickSfx(settings);
+                  onClose();
+                }}
+                className="crayon-btn-primary px-5 py-2.5 rounded-xl text-sm font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
           </div>
         ) : (
           <div
             ref={mountRef}
             data-testid="voxel-shop-canvas-mount"
-            className="w-[min(92vw,760px)] h-[min(74vh,560px)]"
+            className="w-[min(90vw,720px)] h-[min(70vh,520px)]"
           />
         )}
 
-        <div className="crayon-hud mt-1 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-4 py-2 rounded-xl text-xs text-[#382115]">
+        <div className="storybook-section mt-1 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-4 py-2 text-xs text-[#382115] shadow-md">
           <img
             src={UI_ICONS.tyangge}
             alt=""

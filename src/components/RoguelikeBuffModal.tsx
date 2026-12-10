@@ -49,45 +49,56 @@ export const RoguelikeBuffModal: React.FC<RoguelikeBuffModalProps> = ({
       aria-modal="true"
       aria-label="Choose a Blessing"
       data-testid="roguelike-buff-modal"
-      className="fixed inset-0 z-30 flex items-center justify-center bg-[#382115]/48 backdrop-blur-xs px-4 py-6 overflow-y-auto"
+      className="fixed inset-0 z-30 flex items-center justify-center storybook-overlay-backdrop px-4 py-6 overflow-y-auto"
     >
-      <div className="crayon-paper max-w-3xl w-full p-6 sm:p-7 rounded-3xl space-y-5">
-        <div className="text-center space-y-2">
-          <div className="flex items-center justify-center gap-3">
-            <img
-              src={UI_ICONS.story}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="w-5 h-5 object-contain"
-            />
-            <p className="font-mono tabular-nums text-xs font-bold text-[#8A4524]">
-              Round {buffRound} Preparation · Blessing Draft
-            </p>
-            <span
-              data-testid="buff-draft-timer"
-              className={`font-mono tabular-nums text-xs font-extrabold ${
-                urgent ? 'text-[#B93346]' : 'text-[#7A401F]'
-              }`}
-            >
-              {clampedSec}s
+      <div className="storybook-overlay-panel max-w-3xl w-full max-h-[85dvh] flex flex-col overflow-hidden">
+        <div className="storybook-overlay-header px-5 py-3 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-[#FFFDF5] border-2 border-[#8A4E24] flex items-center justify-center shrink-0">
+              <img
+                src={UI_ICONS.story}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-5 h-5 object-contain"
+              />
             </span>
+            <div className="min-w-0">
+              <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#382115] truncate">
+                Choose One Blessing
+              </h2>
+              <p className="font-mono tabular-nums text-[11px] font-bold text-[#5C3110] truncate">
+                Round {buffRound} Preparation · Blessing Draft
+              </p>
+            </div>
           </div>
-          <h2 className="font-display text-2xl font-extrabold text-[#382115] [text-wrap:balance]">
-            Choose One Blessing
-          </h2>
-          <p className="text-xs font-medium text-[#6B4736]">
-            Auto-picks a random blessing at 0s · Press 1–3 or click a card
-          </p>
-          <div className="mx-auto max-w-xs h-2 rounded-full bg-[#EFE0C5] border border-[#D4B68C] overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-[width] duration-150 ${
-                urgent ? 'bg-[#D94F5C]' : 'bg-[#F6BA49]'
-              }`}
-              style={{ width: `${timerPct}%` }}
-            />
-          </div>
+
+          <span
+            data-testid="buff-draft-timer"
+            className={`px-3 py-1 rounded-xl border-2 font-mono tabular-nums text-xs font-extrabold shrink-0 ${
+              urgent
+                ? 'bg-[#FFE6EA] border-[#D45B6E] text-[#B93346]'
+                : 'bg-[#FFFDF5] border-[#8A4E24] text-[#382115]'
+            }`}
+          >
+            {clampedSec}s
+          </span>
         </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto storybook-lined-paper p-5 space-y-4">
+          <div className="text-center space-y-2">
+            <p className="text-xs font-semibold text-[#6B4736]">
+              Auto-picks a random blessing at 0s · Press 1–3 or click a card
+            </p>
+            <div className="mx-auto max-w-xs h-2 rounded-full bg-[#EFE0C5] border border-[#D4B68C] overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-[width] duration-150 ${
+                  urgent ? 'bg-[#D94F5C]' : 'bg-[#F6BA49]'
+                }`}
+                style={{ width: `${timerPct}%` }}
+              />
+            </div>
+          </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {choices.map((buff, idx) => {
@@ -155,6 +166,7 @@ export const RoguelikeBuffModal: React.FC<RoguelikeBuffModalProps> = ({
               </button>
             );
           })}
+        </div>
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   createMythicScaffold,
+  evalBeatStrikeEnvelope,
   type MythicHeroVisual,
 } from './shared';
 import { VoxelSculptGrid } from './voxelGrid';
@@ -451,11 +452,28 @@ export function createMythicHeroMinokawa(
   const windSample = { windX: 0, windZ: 0, gust: 0 };
   const clothPreset = SECONDARY_SPRING_PRESETS.flowingCloth;
   const leatherPreset = SECONDARY_SPRING_PRESETS.mediumLeather;
+  const baseShadowR = scaffold.shadowMesh.scale.x || 5.2;
+  const attackEnv = { anticipation: 0, strike: 0, recoil: 0, progress: 0, beatIndex: 0 };
+  let walkBlend = 0;
+  let attackBlend = 0;
+  let defeatBlend = 0;
 
   return scaffold.finalize(
     eyesOpenGroup,
     eyesClosedGroup,
-    (dt, elapsed) => {
+    (dt, elapsed, animState, animElapsed) => {
+      const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
+      const damp = (cur: number, tgt: number, rate: number) =>
+        safeDt <= 0 ? tgt : cur + (tgt - cur) * (1 - Math.exp(-rate * safeDt));
+
+      walkBlend = damp(walkBlend, animState === 'walk' ? 1 : 0, 10.5);
+      attackBlend = damp(attackBlend, animState === 'attack' ? 1 : 0, 15.0);
+      defeatBlend = damp(defeatBlend, animState === 'defeat' ? 1 : 0, 8.0);
+      const defeatDrop = animState === 'defeat' ? Math.min(1, animElapsed / 0.52) * defeatBlend : defeatBlend;
+
+      const BASE_ROOT_Y = 0.52 * U;
+      rootBody.position.set(0, BASE_ROOT_Y, 0);
+      rootBody.rotation.set(0, 0, 0);
       torsoPivot.position.set(0.023 * U, (17.5 + 0.031) * U, (0.5 + 0.029) * U);
       torsoPivot.rotation.set(0, 0, 0);
       leftWingPivot.rotation.set(0, 0, 0);
@@ -464,19 +482,88 @@ export function createMythicHeroMinokawa(
       headPivot.rotation.set(0, 0, 0);
       eclipseOrb.position.set(0.011 * U, (7.4 + 0.053) * U, (17.6 + 0.019) * U);
 
-      const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
       const breathWave = Math.sin(elapsed * 2.5);
       const breathSlope = Math.cos(elapsed * 2.5);
-      torsoPivot.position.y = (17.531 + breathWave * 0.45) * U;
-      torsoPivot.rotation.x = breathSlope * 0.035;
+      const idleScale = Math.max(0, 1 - defeatDrop * 0.9);
+      let bodyLiftY = BASE_ROOT_Y;
+      let torsoY = (17.531 + breathWave * 0.45 * idleScale) * U;
+      let torsoZ = 0.529 * U;
+      let torsoRotX = breathSlope * 0.035 * idleScale;
+      let torsoRotZ = 0;
+      let lWingPitch = breathSlope * 0.06 * idleScale;
+      let lWingRoll = breathWave * 0.16 * idleScale;
+      let rWingPitch = breathSlope * 0.06 * idleScale;
+      let rWingRoll = -breathWave * 0.16 * idleScale;
+      let tailPitch = -breathWave * 0.08 * idleScale;
+      let headPitch = -breathSlope * 0.02 * idleScale;
+      let headYaw = Math.sin(elapsed * 0.9) * 0.1 * idleScale;
+
+      // Walk = Raptor Flight: forward torso pitch tucks talons back, deep wingbeats, head locked level
+      if (walkBlend > 0.002) {
+        const w = walkBlend;
+        const flapTime = elapsed * 7.6;
+        const flapWave = Math.sin(flapTime) - 0.18 * Math.sin(flapTime * 2);
+        const flapCos = Math.cos(flapTime);
+        bodyLiftY += (2.48 - flapWave * 0.22) * w;
+        torsoRotX = torsoRotX * (1 - w) + (0.34 + flapCos * 0.06) * w;
+        torsoRotZ += Math.sin(elapsed * 3.8) * 0.07 * w;
+        const downSweep = -0.14 + flapWave * 0.56;
+        lWingRoll = lWingRoll * (1 - w) + downSweep * w;
+        rWingRoll = rWingRoll * (1 - w) - downSweep * w;
+        const featherTwist = 0.16 + flapCos * 0.2;
+        lWingPitch = lWingPitch * (1 - w) + featherTwist * w;
+        rWingPitch = rWingPitch * (1 - w) + featherTwist * w;
+        tailPitch = tailPitch * (1 - w) + (-0.24 + flapWave * 0.12) * w;
+        headPitch = headPitch * (1 - w) + (-0.28 - flapCos * 0.05) * w;
+      }
+
+      // Attack = 2-Beat Eclipse Talon Slash [0.34, 0.72]
+      if (attackBlend > 0.002) {
+        evalBeatStrikeEnvelope(animElapsed, [0.34, 0.72], 0.78, attackEnv);
+        const a = attackBlend;
+        const { anticipation, strike, beatIndex } = attackEnv;
+        const sideBank = beatIndex === 0 ? 1 : -1;
+        bodyLiftY += (0.95 + 0.42 * anticipation + 0.15 * strike) * a;
+        torsoZ += (-1.2 * anticipation + 4.4 * strike) * U * a;
+        torsoRotX += (-0.26 * anticipation + 0.42 * strike) * a;
+        torsoRotZ += sideBank * 0.2 * strike * a;
+        lWingRoll += (0.44 * anticipation - 0.52 * strike) * a;
+        rWingRoll += (-0.44 * anticipation + 0.52 * strike) * a;
+        lWingPitch += 0.24 * strike * a;
+        rWingPitch += 0.24 * strike * a;
+        headPitch += (0.14 * anticipation - 0.26 * strike) * a;
+        tailPitch += (-0.2 * anticipation + 0.18 * strike) * a;
+      }
+
+      // Defeat = Wing-fold stall drop onto claws/breast, keeping minY >= 0
+      if (defeatDrop > 0.002) {
+        const d = defeatDrop;
+        bodyLiftY = Math.max(BASE_ROOT_Y, bodyLiftY * (1 - d) + 0.65 * d);
+        torsoY -= 1.6 * U * d;
+        torsoRotX += 0.42 * d;
+        torsoRotZ += 0.2 * d;
+        lWingRoll = lWingRoll * (1 - d) - 0.48 * d;
+        rWingRoll = rWingRoll * (1 - d) + 0.48 * d;
+        lWingPitch = lWingPitch * (1 - d) + 0.24 * d;
+        rWingPitch = rWingPitch * (1 - d) + 0.24 * d;
+        headPitch += 0.44 * d;
+        tailPitch -= 0.22 * d;
+      }
+
+      rootBody.position.y = bodyLiftY;
+      torsoPivot.position.set(0.023 * U, torsoY, torsoZ);
+      torsoPivot.rotation.set(torsoRotX, 0, torsoRotZ);
+
+      const shadowScale = baseShadowR * Math.max(0.6, 1 - Math.min(1, bodyLiftY / 2.2) * 0.3);
+      scaffold.shadowMesh.scale.set(shadowScale, 1, shadowScale);
 
       sampleSettlementWind(podiumCenter.x, podiumCenter.z, elapsed, 4.9, windSample);
 
       stepSpring2D(
         leftWingSpring,
         safeDt,
-        breathSlope * 0.06 + windSample.windX * 0.04,
-        breathWave * 0.16 + windSample.windZ * 0.04,
+        lWingPitch + windSample.windX * 0.04,
+        lWingRoll + windSample.windZ * 0.04,
         0,
         0,
         clothPreset
@@ -484,8 +571,8 @@ export function createMythicHeroMinokawa(
       stepSpring2D(
         rightWingSpring,
         safeDt,
-        breathSlope * 0.06 + windSample.windX * 0.04,
-        -breathWave * 0.16 + windSample.windZ * 0.04,
+        rWingPitch + windSample.windX * 0.04,
+        rWingRoll + windSample.windZ * 0.04,
         0,
         0,
         clothPreset
@@ -496,9 +583,9 @@ export function createMythicHeroMinokawa(
       stepSpring2D(
         tailSpring,
         safeDt,
-        -breathWave * 0.08 + windSample.windX * 0.05 * leatherPreset.windScale,
+        tailPitch + windSample.windX * 0.05 * leatherPreset.windScale,
         windSample.windZ * 0.06 * leatherPreset.windScale,
-        -breathSlope * 0.9,
+        -breathSlope * 0.9 * idleScale,
         0,
         leatherPreset
       );
@@ -507,22 +594,23 @@ export function createMythicHeroMinokawa(
       stepSpring2D(
         headSpring,
         safeDt,
-        -breathSlope * 0.02,
+        headPitch,
         windSample.windZ * 0.02,
         0,
         0,
         leatherPreset,
-        Math.sin(elapsed * 0.9) * 0.1
+        headYaw
       );
       headPivot.rotation.set(headSpring.angleX, headSpring.yaw, headSpring.angleZ);
 
-      eclipseOrb.position.y = (7.453 + Math.sin(elapsed * 3.1) * 0.7) * U;
-      eclipseCore.rotation.y = elapsed * 1.25;
-      eclipseCore.scale.setScalar(1 + Math.sin(elapsed * 3.0) * 0.055);
-      amberCoronaRays.rotation.z = elapsed * 1.45;
+      const orbScale = 1 - defeatDrop * 0.35;
+      eclipseOrb.position.y = (7.453 + Math.sin(elapsed * 3.1) * 0.7 * idleScale) * U;
+      eclipseCore.rotation.y = elapsed * 1.25 * (1 - defeatDrop * 0.7);
+      eclipseCore.scale.setScalar((1 + Math.sin(elapsed * 3.0) * 0.055) * orbScale);
+      amberCoronaRays.rotation.z = elapsed * (1.45 + attackEnv.strike * 2.0) * (1 - defeatDrop * 0.75);
       amberCoronaRays.rotation.x = 0.04 + Math.sin(elapsed * 1.4) * 0.06;
-      crimsonFlameVortex.rotation.y = -elapsed * 2.4;
-      crimsonFlameVortex.scale.setScalar(0.95 + Math.sin(elapsed * 4.2) * 0.08);
+      crimsonFlameVortex.rotation.y = -elapsed * 2.4 * (1 - defeatDrop * 0.7);
+      crimsonFlameVortex.scale.setScalar((0.95 + Math.sin(elapsed * 4.2) * 0.08 + attackEnv.strike * 0.16) * orbScale);
 
       for (let i = 0; i < eclipseSparks.length; i++) {
         const s = eclipseSparks[i];
@@ -533,10 +621,12 @@ export function createMythicHeroMinokawa(
           Math.sin(ang) * 5.2 * U
         );
         s.node.rotation.y = -ang;
-        s.node.scale.setScalar(0.8 + Math.sin(elapsed * 4.4 + i) * 0.25);
+        s.node.scale.setScalar((0.8 + Math.sin(elapsed * 4.4 + i) * 0.25) * (1 - defeatDrop * 0.65));
       }
 
-      materials.emissive.emissiveIntensity = 1.4 + Math.sin(elapsed * 3.4) * 0.25;
+      materials.emissive.emissiveIntensity =
+        (1.4 + Math.sin(elapsed * 3.4) * 0.25 + attackEnv.strike * attackBlend * 0.6) *
+        (1 - defeatDrop * 0.8);
     }
   );
 }

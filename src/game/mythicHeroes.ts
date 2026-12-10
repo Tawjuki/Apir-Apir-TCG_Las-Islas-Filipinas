@@ -3,6 +3,7 @@ import { getCrayonPastelTextures } from './crayonTextures';
 import {
   MYTHIC_HERO_SCALE_MULTIPLIER,
   NORMAL_UNIT_HEIGHT,
+  driveMythicHeroAnimation,
   getSharedMythicShowcaseMaterials,
   type MythicHeroDefinition,
   type MythicHeroId,
@@ -340,13 +341,20 @@ export function createMythicUnitVisualAdapter(
   let animState: UnitAnimationState = 'idle';
   let animElapsed = 0;
 
+  const mythicRigArchetype =
+    id === 'bakunawa' || id === 'minokawa' || id === 'sarimanok' || id === 'mayari'
+      ? 'hover'
+      : id === 'arimaonga' || id === 'bacobaco'
+        ? 'beast'
+        : 'biped';
+
   return {
     id: id as unknown as UnitId,
     name: def.name,
     subtitle: def.title,
     unitClass: 'fables',
     faction: options.faction ?? 'allies',
-    rigArchetype: 'biped',
+    rigArchetype: mythicRigArchetype,
     heightWorldUnits: Math.max(4.8, mythic.heightWorldUnits * MYTHIC_BATTLEFIELD_SCALE),
     group: wrapperGroup,
     hitMesh: mythic.hitMesh,
@@ -375,6 +383,8 @@ export function createMythicUnitVisualAdapter(
       mythic.setForceEyesClosed(false);
       animState = 'idle';
       animElapsed = 0;
+      driveMythicHeroAnimation(mythic, 'idle', 0);
+      mythic.update(0, 0);
     },
     update: (
       dt: number,
@@ -392,30 +402,10 @@ export function createMythicUnitVisualAdapter(
         animElapsed = 0;
       }
       animElapsed += Math.max(0, dt);
+      mythic.group.position.set(0, 0, 0);
+      mythic.group.rotation.set(0, 0, 0);
+      driveMythicHeroAnimation(mythic, animState, animElapsed);
       mythic.update(dt, elapsed);
-
-      if (animState === 'walk') {
-        mythic.group.position.y = Math.abs(Math.sin(elapsed * 7.2)) * 0.28;
-        mythic.group.position.z = 0;
-        mythic.group.rotation.x = 0.08;
-        mythic.group.rotation.z = Math.sin(elapsed * 7.2) * 0.04;
-      } else if (animState === 'attack') {
-        const p = Math.min(1, animElapsed / 0.65);
-        const lunge = Math.sin(p * Math.PI);
-        mythic.group.position.y = lunge * 0.22;
-        mythic.group.position.z = lunge * 0.72;
-        mythic.group.rotation.x = lunge * 0.18;
-        mythic.group.rotation.z = 0;
-      } else if (animState === 'defeat') {
-        const p = Math.min(1, animElapsed / 0.55);
-        mythic.group.position.y = -p * 0.55;
-        mythic.group.position.z = -p * 0.4;
-        mythic.group.rotation.x = -p * (Math.PI * 0.44);
-        mythic.group.rotation.z = p * 0.14;
-      } else {
-        mythic.group.position.set(0, 0, 0);
-        mythic.group.rotation.set(0, 0, 0);
-      }
     },
     dispose: () => {
       mythic.dispose();

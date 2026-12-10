@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   createMythicScaffold,
+  evalBeatStrikeEnvelope,
   type MythicHeroVisual,
 } from './shared';
 import { VoxelSculptGrid } from './voxelGrid';
@@ -369,11 +370,28 @@ export function createMythicHeroSarimanok(
   const clothPreset = SECONDARY_SPRING_PRESETS.flowingCloth;
   const plumePreset = SECONDARY_SPRING_PRESETS.lightPlume;
   const parentChain: readonly THREE.Object3D[] = [torsoPivot, headPivot];
+  const baseShadowR = scaffold.shadowMesh.scale.x || 5.2;
+  const attackEnv = { anticipation: 0, strike: 0, recoil: 0, progress: 0, beatIndex: 0 };
+  let walkBlend = 0;
+  let attackBlend = 0;
+  let defeatBlend = 0;
 
   return scaffold.finalize(
     eyesOpenGroup,
     eyesClosedGroup,
-    (dt, elapsed) => {
+    (dt, elapsed, animState, animElapsed) => {
+      const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
+      const damp = (cur: number, tgt: number, rate: number) =>
+        safeDt <= 0 ? tgt : cur + (tgt - cur) * (1 - Math.exp(-rate * safeDt));
+
+      walkBlend = damp(walkBlend, animState === 'walk' ? 1 : 0, 10.0);
+      attackBlend = damp(attackBlend, animState === 'attack' ? 1 : 0, 14.5);
+      defeatBlend = damp(defeatBlend, animState === 'defeat' ? 1 : 0, 7.5);
+      const defeatDrop = animState === 'defeat' ? Math.min(1, animElapsed / 0.52) * defeatBlend : defeatBlend;
+
+      const BASE_ROOT_Y = 0.52 * U;
+      rootBody.position.set(0, BASE_ROOT_Y, 0);
+      rootBody.rotation.set(0, 0, 0);
       torsoPivot.position.set(0.023 * U, (16.5 + 0.031) * U, (1.5 + 0.029) * U);
       torsoPivot.rotation.set(0, 0, 0);
       headPivot.rotation.set(0, 0, 0);
@@ -382,12 +400,80 @@ export function createMythicHeroSarimanok(
       rightWing.rotation.set(0, 0, 0);
       tailPivot.rotation.set(0, 0, 0);
 
-      const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
       const breathWave = Math.sin(elapsed * 2.5);
       const breathSlope = Math.cos(elapsed * 2.5);
-      torsoPivot.position.y = (16.531 + breathWave * 0.45) * U;
-      torsoPivot.rotation.x = breathSlope * 0.03;
-      headPivot.rotation.y = Math.sin(elapsed * 1.1) * 0.12;
+      const idleScale = Math.max(0, 1 - defeatDrop * 0.9);
+      let bodyLiftY = BASE_ROOT_Y;
+      let torsoY = (16.531 + breathWave * 0.45 * idleScale) * U;
+      let torsoZ = 1.529 * U;
+      let torsoRotX = breathSlope * 0.03 * idleScale;
+      let torsoRotZ = 0;
+      let headRotX = 0;
+      let headRotY = Math.sin(elapsed * 1.1) * 0.12 * idleScale;
+      let lWingPitch = breathSlope * 0.06 * idleScale;
+      let lWingYaw = 0;
+      let lWingRoll = breathWave * 0.18 * idleScale;
+      let rWingPitch = breathSlope * 0.06 * idleScale;
+      let rWingYaw = 0;
+      let rWingRoll = -breathWave * 0.18 * idleScale;
+      let tailPitch = -breathWave * 0.08 * idleScale;
+
+      // Walk = Graceful Airborne Flight with tucked talons and trailing 9-plume rainbow tail fan
+      if (walkBlend > 0.002) {
+        const w = walkBlend;
+        const flapTime = elapsed * 7.2;
+        const flapWave = Math.sin(flapTime) - 0.14 * Math.sin(flapTime * 2);
+        const flapCos = Math.cos(flapTime);
+        bodyLiftY += (2.75 - flapWave * 0.22) * w;
+        torsoRotX = torsoRotX * (1 - w) + (0.36 + flapCos * 0.06) * w;
+        torsoRotZ += Math.sin(elapsed * 3.6) * 0.06 * w;
+        headRotX = headRotX * (1 - w) + (-0.3 - flapCos * 0.04) * w;
+        headRotY = headRotY * (1 - w) + Math.sin(elapsed * 2.0) * 0.06 * w;
+        const downSweep = -0.1 + flapWave * 0.54;
+        lWingRoll = lWingRoll * (1 - w) + downSweep * w;
+        rWingRoll = rWingRoll * (1 - w) - downSweep * w;
+        const twist = 0.16 + flapCos * 0.18;
+        lWingPitch = lWingPitch * (1 - w) + twist * w;
+        rWingPitch = rWingPitch * (1 - w) + twist * w;
+        tailPitch = tailPitch * (1 - w) + (-0.52 + Math.sin(flapTime - 0.8) * 0.12) * w;
+      }
+
+      // Attack = Royal Wing-Flare Prismatic Feather Volley [0.45]
+      if (attackBlend > 0.002) {
+        evalBeatStrikeEnvelope(animElapsed, [0.45], 0.72, attackEnv);
+        const a = attackBlend;
+        const { anticipation, strike } = attackEnv;
+        bodyLiftY += (0.75 * anticipation + 0.35 * strike) * a;
+        torsoRotX += (-0.2 * anticipation + 0.3 * strike) * a;
+        torsoZ += (2.4 * strike) * U * a;
+        headRotX += (-0.16 * anticipation + 0.2 * strike) * a;
+        lWingRoll += (0.48 * anticipation - 0.44 * strike) * a;
+        rWingRoll += (-0.48 * anticipation + 0.44 * strike) * a;
+        lWingYaw += (-0.28 * anticipation + 0.36 * strike) * a;
+        rWingYaw += (0.28 * anticipation - 0.36 * strike) * a;
+        tailPitch += (0.14 * anticipation - 0.28 * strike) * a;
+      }
+
+      // Defeat = Gentle Wing-Fold Collapse onto Ground, keeping minY >= 0
+      if (defeatDrop > 0.002) {
+        const d = defeatDrop;
+        bodyLiftY = Math.max(BASE_ROOT_Y, bodyLiftY * (1 - d) + 0.56 * d);
+        torsoY -= 1.5 * U * d;
+        torsoRotX += 0.36 * d;
+        torsoRotZ += 0.18 * d;
+        headRotX += 0.42 * d;
+        lWingRoll = lWingRoll * (1 - d) - 0.46 * d;
+        rWingRoll = rWingRoll * (1 - d) + 0.46 * d;
+        tailPitch -= 0.24 * d;
+      }
+
+      rootBody.position.y = bodyLiftY;
+      torsoPivot.position.set(0.023 * U, torsoY, torsoZ);
+      torsoPivot.rotation.set(torsoRotX, 0, torsoRotZ);
+      headPivot.rotation.set(headRotX, headRotY, 0);
+
+      const shadowScale = baseShadowR * Math.max(0.62, 1 - Math.min(1, bodyLiftY / 2.2) * 0.28);
+      scaffold.shadowMesh.scale.set(shadowScale, 1, shadowScale);
 
       sampleSettlementWind(podiumCenter.x, podiumCenter.z, elapsed, 4.1, windSample);
 
@@ -396,8 +482,8 @@ export function createMythicHeroSarimanok(
         safeDt,
         breathSlope * 0.04 + windSample.windX * 0.08 * pendulumPreset.windScale,
         Math.sin(elapsed * 3.0) * 0.12 + windSample.windZ * 0.1 * pendulumPreset.windScale,
-        -Math.sin(elapsed * 1.1) * 1.6,
-        breathSlope * 1.4,
+        -Math.sin(elapsed * 1.1) * 1.6 * idleScale,
+        breathSlope * 1.4 * idleScale,
         pendulumPreset,
         Math.sin(elapsed * 1.9) * 0.08
       );
@@ -409,13 +495,13 @@ export function createMythicHeroSarimanok(
         pendulumPreset.gravityWeight,
         fishSpring.yaw
       );
-      luckyFish.position.y = (2.253 + Math.sin(elapsed * 2.6) * 0.35) * U;
+      luckyFish.position.y = (2.253 + Math.sin(elapsed * 2.6) * 0.35 * idleScale) * U;
 
       stepSpring2D(
         leftWingSpring,
         safeDt,
-        breathSlope * 0.06 + windSample.windX * 0.04,
-        breathWave * 0.18 + windSample.windZ * 0.04,
+        lWingPitch + windSample.windX * 0.04,
+        lWingRoll + windSample.windZ * 0.04,
         0,
         0,
         clothPreset
@@ -423,21 +509,21 @@ export function createMythicHeroSarimanok(
       stepSpring2D(
         rightWingSpring,
         safeDt,
-        breathSlope * 0.06 + windSample.windX * 0.04,
-        -breathWave * 0.18 + windSample.windZ * 0.04,
+        rWingPitch + windSample.windX * 0.04,
+        rWingRoll + windSample.windZ * 0.04,
         0,
         0,
         clothPreset
       );
-      leftWing.rotation.set(leftWingSpring.angleX, 0, leftWingSpring.angleZ);
-      rightWing.rotation.set(rightWingSpring.angleX, 0, rightWingSpring.angleZ);
+      leftWing.rotation.set(leftWingSpring.angleX, lWingYaw, leftWingSpring.angleZ);
+      rightWing.rotation.set(rightWingSpring.angleX, rWingYaw, rightWingSpring.angleZ);
 
       stepSpring2D(
         tailSpring,
         safeDt,
-        -breathWave * 0.08 + windSample.windX * 0.06 * plumePreset.windScale,
+        tailPitch + windSample.windX * 0.06 * plumePreset.windScale,
         windSample.windZ * 0.07 * plumePreset.windScale,
-        -breathSlope * 1.1,
+        -breathSlope * 1.1 * idleScale,
         0,
         plumePreset
       );
@@ -445,18 +531,20 @@ export function createMythicHeroSarimanok(
 
       for (let i = 0; i < fortuneSparkles.length; i++) {
         const sp = fortuneSparkles[i];
-        const ang = sp.phaseOffset + elapsed * 1.65;
+        const ang = sp.phaseOffset + elapsed * 1.65 * (1 + walkBlend * 0.5);
         const rx = 8.4 * U;
         const rz = 5.8 * U;
         sp.node.position.set(
           Math.cos(ang) * rx,
-          (3.471 + Math.sin(elapsed * 3.1 + sp.phaseOffset) * 2.1) * U,
+          (3.471 + Math.sin(elapsed * 3.1 + sp.phaseOffset) * 2.1 * idleScale) * U,
           12.2 * U + Math.sin(ang) * rz
         );
-        sp.node.scale.setScalar(0.65 + Math.sin(elapsed * 4.8 + i * 1.9) * 0.32);
+        sp.node.scale.setScalar((0.65 + Math.sin(elapsed * 4.8 + i * 1.9) * 0.32) * (1 - defeatDrop * 0.65));
       }
 
-      materials.emissive.emissiveIntensity = 1.25 + Math.sin(elapsed * 2.8) * 0.2;
+      materials.emissive.emissiveIntensity =
+        (1.25 + Math.sin(elapsed * 2.8) * 0.2 + attackEnv.strike * attackBlend * 0.55) *
+        (1 - defeatDrop * 0.78);
     }
   );
 }

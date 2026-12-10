@@ -259,6 +259,7 @@ describe('unitTacticalCodex and UnitHoverCard', () => {
     assert.ok(decodedShop.includes('Food (10)'), 'ShopView must expose the Food (10) 3D preview tab');
     assert.ok(decodedShop.includes('Magsasaka & Farmhouse'));
     assert.ok(decodedShop.includes('Bountiful Harvest'));
+    assert.ok(decodedShop.includes('Description'));
     assert.ok(decodedShop.includes('data-anim-btn="building-toggle"'));
 
     const deckHtml = renderToStaticMarkup(
@@ -270,5 +271,7 @@ describe('unitTacticalCodex and UnitHoverCard', () => {
       })
     );
     assert.ok(deckHtml.includes('Makers'));
+    assert.ok(deckHtml.includes('data-testid="deck-5x6-grid"'));
+    assert.ok(deckHtml.includes('Cards'));
   });
 });

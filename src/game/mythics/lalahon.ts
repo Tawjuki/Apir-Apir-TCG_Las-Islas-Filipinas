@@ -87,6 +87,9 @@ export function createMythicHeroLalahon(
     emissiveBaseIntensity: 1.42,
     emissivePulseAmp: 0.25,
     emissivePulseSpeed: 3.4,
+    locomotionMode: 'stride',
+    attackStyle: 'emberHurl',
+    beatPeaks: [0.48],
     basePose: {
       leftArmRotZ: -0.04,
     },
@@ -576,18 +579,23 @@ export function createMythicHeroLalahon(
       const plumePreset = SECONDARY_SPRING_PRESETS.lightPlume;
 
       return {
-        onAnimate: (dt, elapsed) => {
+        onAnimate: (dt, elapsed, motion) => {
+          const strikeBoost = motion?.attackStrike ?? 0;
+          const defeatDrop = motion?.defeatDrop ?? 0;
+          const windBack = motion?.windBackBoost ?? 0;
+          const flameScale = (1 + strikeBoost * 0.34) * (1 - defeatDrop * 0.5);
+
           flameRoot.position.y = basePosY + Math.sin(elapsed * 3.5) * 0.65 * U;
 
-          const flicker = 1 + Math.sin(elapsed * 7.8) * 0.08 + Math.cos(elapsed * 12.4) * 0.05;
-          fireCore.scale.set(flicker, 1 + Math.sin(elapsed * 9.2) * 0.12, flicker);
-          fireCore.rotation.y = elapsed * 1.4;
+          const flicker = (1 + Math.sin(elapsed * 7.8) * 0.08 + Math.cos(elapsed * 12.4) * 0.05) * flameScale;
+          fireCore.scale.set(flicker, (1 + Math.sin(elapsed * 9.2) * 0.12) * flameScale, flicker);
+          fireCore.rotation.y = elapsed * (1.4 + strikeBoost * 1.8);
 
-          fireMantle.rotation.y = elapsed * 2.85;
+          fireMantle.rotation.y = elapsed * (2.85 + strikeBoost * 2.2);
           fireMantle.rotation.x = Math.sin(elapsed * 4.1) * 0.08;
           fireMantle.rotation.z = Math.cos(elapsed * 3.7) * 0.08;
-          const mantleScale = 1 + Math.sin(elapsed * 5.6) * 0.05;
-          fireMantle.scale.set(mantleScale, 1 + Math.cos(elapsed * 6.3) * 0.08, mantleScale);
+          const mantleScale = (1 + Math.sin(elapsed * 5.6) * 0.05) * flameScale;
+          fireMantle.scale.set(mantleScale, (1 + Math.cos(elapsed * 6.3) * 0.08) * flameScale, mantleScale);
 
           flameHalo.rotation.y = -elapsed * 3.4;
           flameHalo.rotation.x = 0.42 + Math.sin(elapsed * 2.7) * 0.14;
@@ -598,14 +606,14 @@ export function createMythicHeroLalahon(
             const ang = s.baseAng + phase * Math.PI * 2.4;
             const rad = (3.4 + phase * 1.45) * U;
             const lifeScale = Math.sin(phase * Math.PI);
-            s.node.visible = lifeScale > 0.08;
+            s.node.visible = lifeScale > 0.08 && defeatDrop < 0.7;
             if (s.node.visible) {
               s.node.position.set(
                 Math.cos(ang) * rad,
                 (-0.4 + phase * 14.5) * U,
                 Math.sin(ang) * rad
               );
-              s.node.scale.setScalar(0.55 + lifeScale * 0.65);
+              s.node.scale.setScalar((0.55 + lifeScale * 0.65) * flameScale);
               s.node.rotation.y = ang;
             }
           }
@@ -615,7 +623,7 @@ export function createMythicHeroLalahon(
           stepSpring2D(
             drapeLeftSpring,
             dt,
-            0.04 + Math.max(0, tiltSample.x) + windSample.windX * 0.1 * clothPreset.windScale,
+            0.04 + windBack + Math.max(0, tiltSample.x) + windSample.windX * 0.1 * clothPreset.windScale,
             tiltSample.z + windSample.windZ * 0.09 * clothPreset.windScale + Math.sin(elapsed * 2.6) * 0.04,
             0,
             0,
@@ -624,7 +632,7 @@ export function createMythicHeroLalahon(
           stepSpring2D(
             drapeRightSpring,
             dt,
-            0.04 + Math.max(0, tiltSample.x) + windSample.windX * 0.1 * clothPreset.windScale,
+            0.04 + windBack + Math.max(0, tiltSample.x) + windSample.windX * 0.1 * clothPreset.windScale,
             tiltSample.z + windSample.windZ * 0.09 * clothPreset.windScale - Math.sin(elapsed * 2.6 + 0.5) * 0.04,
             0,
             0,
@@ -637,7 +645,7 @@ export function createMythicHeroLalahon(
           stepSpring2D(
             ponySpring,
             dt,
-            0.06 + Math.max(0, tiltSample.x) + windSample.windX * 0.14 * plumePreset.windScale,
+            0.06 + windBack * 1.1 + Math.max(0, tiltSample.x) + windSample.windX * 0.14 * plumePreset.windScale,
             tiltSample.z + windSample.windZ * 0.14 * plumePreset.windScale,
             0,
             0,

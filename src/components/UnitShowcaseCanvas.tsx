@@ -18,6 +18,7 @@ import {
   type MythicHeroId,
   type MythicHeroVisual,
 } from '../game/mythicHeroes';
+import { driveMythicHeroAnimation } from '../game/mythics/shared';
 import {
   BUILDING_DEFINITIONS,
   createVoxelBuilding,
@@ -38,6 +39,12 @@ import {
   getEquipmentDefinition,
   type EquipmentCardId,
 } from '../game/equipment';
+import {
+  detectSoftwareGl,
+  resolveRenderQualityProfile,
+  type RenderQualityProfile,
+} from '../game/qualityProfile';
+import type { QualityPreset } from '../game/types';
 
 interface UnitShowcaseCanvasProps {
   unitId?: UnitId;
@@ -53,6 +60,8 @@ interface UnitShowcaseCanvasProps {
   autoRotate: boolean;
   reducedMotion: boolean;
   resetViewSignal: number;
+  transparentStage?: boolean;
+  qualityPreset?: QualityPreset;
 }
 
 function getMakerCompanionBuildingId(unitId?: UnitId): BuildingId | null {
@@ -88,21 +97,6 @@ function createRadialFloorAlphaTexture(): THREE.DataTexture {
   return tex;
 }
 
-function detectSoftwareGl(): boolean {
-  try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
-
 export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
   unitId,
   faction = 'allies',
@@ -117,6 +111,8 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
   autoRotate,
   reducedMotion,
   resetViewSignal,
+  transparentStage = false,
+  qualityPreset = 'high',
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -140,6 +136,7 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     controls: OrbitControls;
     renderer: THREE.WebGLRenderer;
     isSoftwareGl: boolean;
+    qualityProfile: RenderQualityProfile;
     activeKey: string | null;
     activeKind: 'unit' | 'mythic' | 'hand' | 'equipment';
     hasCompanionBuilding: boolean;
@@ -154,6 +151,7 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     shadersWarmed: boolean;
     desiredCamPos: THREE.Vector3;
     desiredTarget: THREE.Vector3;
+    mythicAnimElapsed: number;
   } | null>(null);
 
   useEffect(() => {
@@ -161,13 +159,15 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareGl();
+    const qualityProfile = resolveRenderQualityProfile(qualityPreset, isSoftwareGl);
     const width = Math.max(320, container.clientWidth);
     const height = Math.max(280, container.clientHeight);
 
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
+        antialias: qualityProfile.antialias,
+        alpha: transparentStage,
         powerPreference: 'high-performance',
       });
     } catch {
@@ -178,9 +178,12 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(qualityProfile.getPixelRatio(window.devicePixelRatio || 1));
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    if (transparentStage) {
+      renderer.setClearColor(0x000000, 0);
+    }
+    renderer.shadowMap.enabled = qualityProfile.shadowsEnabled;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
@@ -200,8 +203,10 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0c1017);
-    scene.fog = new THREE.FogExp2(0x0c1017, 0.014);
+    if (!transparentStage) {
+      scene.background = new THREE.Color(0x0c1017);
+      scene.fog = new THREE.FogExp2(0x0c1017, 0.014);
+    }
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -214,7 +219,7 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     camera.position.set(2.4, 3.2, 6.8);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = !isSoftwareGl;
+    controls.enableDamping = qualityProfile.enableDamping;
     controls.dampingFactor = 0.07;
     controls.enablePan = false;
     controls.minPolarAngle = 0.25;
@@ -230,9 +235,11 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
 
     const keyLight = new THREE.DirectionalLight(0xfff1d6, 1.98);
     keyLight.position.set(5.5, 10.5, 6.5);
-    keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
+    keyLight.castShadow = qualityProfile.shadowsEnabled;
+    if (qualityProfile.shadowsEnabled && qualityProfile.shadowMapSize > 0) {
+      keyLight.shadow.mapSize.width = qualityProfile.shadowMapSize;
+      keyLight.shadow.mapSize.height = qualityProfile.shadowMapSize;
+    }
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 32;
     keyLight.shadow.camera.left = -8;
@@ -295,7 +302,7 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     const topDiscGeo = track(new THREE.CylinderGeometry(1.88, 2.0, 0.16, 48));
     const topDisc = new THREE.Mesh(topDiscGeo, stoneTopMat);
     topDisc.position.y = -0.08;
-    topDisc.receiveShadow = !isSoftwareGl;
+    topDisc.receiveShadow = qualityProfile.shadowsEnabled;
     plinthGroup.add(topDisc);
 
     const accentBandGeo = track(new THREE.CylinderGeometry(1.96, 2.02, 0.048, 48));
@@ -311,26 +318,30 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     const baseTierGeo = track(new THREE.CylinderGeometry(2.3, 2.52, 0.24, 48));
     const baseTier = new THREE.Mesh(baseTierGeo, stoneDarkMat);
     baseTier.position.y = -0.3;
-    baseTier.receiveShadow = !isSoftwareGl;
+    baseTier.receiveShadow = qualityProfile.shadowsEnabled;
     plinthGroup.add(baseTier);
 
     const floorAlphaTex = track(createRadialFloorAlphaTexture());
     const floorGeo = track(new THREE.CircleGeometry(14, 48));
     floorGeo.rotateX(-Math.PI / 2);
     const floorMat = track(
-      new THREE.MeshStandardMaterial({
-        color: 0x0c1017,
-        alphaMap: floorAlphaTex,
-        transparent: true,
-        depthWrite: false,
-        roughness: 0.96,
-        metalness: 0.02,
-        envMapIntensity: 0.12,
-      })
+      transparentStage
+        ? new THREE.ShadowMaterial({
+            opacity: 0.24,
+          })
+        : new THREE.MeshStandardMaterial({
+            color: 0x0c1017,
+            alphaMap: floorAlphaTex,
+            transparent: true,
+            depthWrite: false,
+            roughness: 0.96,
+            metalness: 0.02,
+            envMapIntensity: 0.12,
+          })
     );
     const floorMesh = new THREE.Mesh(floorGeo, floorMat);
     floorMesh.position.y = -0.42;
-    floorMesh.receiveShadow = !isSoftwareGl;
+    floorMesh.receiveShadow = qualityProfile.shadowsEnabled;
     scene.add(floorMesh);
 
     scene.add(plinthGroup);
@@ -341,6 +352,7 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
       controls,
       renderer,
       isSoftwareGl,
+      qualityProfile,
       activeKey: null as string | null,
       activeKind: 'unit' as 'unit' | 'mythic' | 'hand' | 'equipment',
       hasCompanionBuilding: false,
@@ -355,6 +367,7 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
       shadersWarmed: false,
       desiredCamPos: new THREE.Vector3(2.4, 3.2, 6.8),
       desiredTarget: new THREE.Vector3(0, 1.7, 0),
+      mythicAnimElapsed: 0,
     };
     sceneRef.current = state;
 
@@ -451,7 +464,11 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
         } else if (state.activeKind === 'equipment') {
           (state.activeUnit as EquipmentVisual).update(dt, elapsed);
         } else if (state.activeKind === 'mythic') {
-          (state.activeUnit as MythicHeroVisual).update(dt, elapsed);
+          const targetAnim = reducedMotionRef.current ? 'idle' : animationStateRef.current;
+          state.mythicAnimElapsed += dt;
+          const mythic = state.activeUnit as MythicHeroVisual;
+          driveMythicHeroAnimation(mythic, targetAnim, state.mythicAnimElapsed);
+          mythic.update(dt, elapsed);
         } else {
           (state.activeUnit as UnitVisual).update(
             dt,
@@ -519,7 +536,7 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
       renderer.dispose();
       sceneRef.current = null;
     };
-  }, []);
+  }, [transparentStage, qualityPreset]);
 
   // Swap active 3D unit (+ signature building for Makers), mythic, or player hand model without recreating the WebGL context
   useEffect(() => {
@@ -534,15 +551,20 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
           ? 'mythic'
           : 'unit';
     const targetKey = showPlayerHand
-      ? 'hand:commander'
+      ? `hand:commander:${state.qualityProfile.tier}`
       : equipmentId
-        ? `equipment:${equipmentId}`
+        ? `equipment:${equipmentId}:${state.qualityProfile.equipmentQuality}`
         : mythicId
-          ? `mythic:${mythicId}`
+          ? `mythic:${mythicId}:${state.qualityProfile.tier}`
           : unitId
-            ? `unit:${unitId}:${faction}`
+            ? `unit:${unitId}:${faction}:${state.qualityProfile.tier}`
             : null;
     if (!targetKey) return;
+
+    const maxAniso = state.qualityProfile.getMaxAnisotropy(
+      state.renderer.capabilities.getMaxAnisotropy()
+    );
+    const castShadow = state.qualityProfile.shadowsEnabled;
 
     const isSameModel = state.activeKey === targetKey;
     if (!isSameModel) {
@@ -582,8 +604,8 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
 
         const initHandPose = reducedMotionRef.current ? 'idle' : handPoseRef.current;
         const visual = createPlayerHandModel({
-          castShadow: !state.isSoftwareGl,
-          maxAnisotropy: state.renderer.capabilities.getMaxAnisotropy(),
+          castShadow,
+          maxAnisotropy: maxAniso,
           initialPose: initHandPose,
           showSampleCard: showSampleCardRef.current,
         });
@@ -607,8 +629,9 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
         state.keyLight.shadow.camera.updateProjectionMatrix();
 
         const visual = createEquipmentModel(equipmentId, {
-          castShadow: !state.isSoftwareGl,
-          maxAnisotropy: state.renderer.capabilities.getMaxAnisotropy(),
+          castShadow,
+          maxAnisotropy: maxAniso,
+          qualityTier: state.qualityProfile.equipmentQuality,
         });
         visual.group.rotation.y = 0.42;
         state.scene.add(visual.group);
@@ -631,8 +654,8 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
         const visual = createMythicHero(
           mythicId,
           { x: 0, y: 0, z: 0 },
-          !state.isSoftwareGl,
-          state.renderer.capabilities.getMaxAnisotropy()
+          castShadow,
+          maxAniso
         );
         visual.group.rotation.y = 0.36;
         state.scene.add(visual.group);
@@ -664,8 +687,8 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
           const unitVisual = createUnitModel(unitId, {
             position: { x: 2.35, y: 0, z: 2.25 },
             heading: 0.28,
-            castShadow: !state.isSoftwareGl,
-            maxAnisotropy: state.renderer.capabilities.getMaxAnisotropy(),
+            castShadow,
+            maxAnisotropy: maxAniso,
             faction,
           });
           unitVisual.setAnimationState(
@@ -675,8 +698,8 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
 
           const buildingVisual = createVoxelBuilding(companionBuildingId, {
             position: { x: -1.65, y: 0, z: -2.05 },
-            castShadow: !state.isSoftwareGl,
-            maxAnisotropy: state.renderer.capabilities.getMaxAnisotropy(),
+            castShadow,
+            maxAnisotropy: maxAniso,
           });
           buildingVisual.group.scale.setScalar(0.56);
           buildingVisual.group.rotation.y = -Math.PI * 0.28;
@@ -703,8 +726,8 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
           const visual = createUnitModel(unitId, {
             position: { x: 0, y: 0, z: 0 },
             heading: 0.36,
-            castShadow: !state.isSoftwareGl,
-            maxAnisotropy: state.renderer.capabilities.getMaxAnisotropy(),
+            castShadow,
+            maxAnisotropy: maxAniso,
             faction,
           });
           visual.setAnimationState(
@@ -716,17 +739,11 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
         }
       }
 
-      if (!state.shadersWarmed && !state.isSoftwareGl) {
+      if (!state.shadersWarmed && state.qualityProfile.enableShaderPrewarm) {
         state.shadersWarmed = true;
-        const [pbrMat, emissiveMat] = getSharedUnitShowcaseMaterials(
-          state.renderer.capabilities.getMaxAnisotropy()
-        );
-        const [sysPbrMat, sysEmissiveMat] = getSharedSystemaUnitShowcaseMaterials(
-          state.renderer.capabilities.getMaxAnisotropy()
-        );
-        const [mythicPbrMat] = getSharedMythicShowcaseMaterials(
-          state.renderer.capabilities.getMaxAnisotropy()
-        );
+        const [pbrMat, emissiveMat] = getSharedUnitShowcaseMaterials(maxAniso);
+        const [sysPbrMat, sysEmissiveMat] = getSharedSystemaUnitShowcaseMaterials(maxAniso);
+        const [mythicPbrMat] = getSharedMythicShowcaseMaterials(maxAniso);
         const warmGeo = new THREE.BufferGeometry();
         warmGeo.setAttribute(
           'position',
@@ -833,7 +850,7 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
     } else {
       state.transitionActive = true;
     }
-  }, [unitId, faction, mythicId, equipmentId, showPlayerHand, resetViewSignal]);
+  }, [unitId, faction, mythicId, equipmentId, showPlayerHand, resetViewSignal, qualityPreset]);
 
   // Apply animation state transitions & replays without moving the camera
   useEffect(() => {
@@ -844,6 +861,14 @@ export const UnitShowcaseCanvas: React.FC<UnitShowcaseCanvasProps> = ({
         reducedMotion ? 'idle' : animationState,
         true
       );
+    } else if (state.activeKind === 'mythic') {
+      state.mythicAnimElapsed = 0;
+      const targetAnim = reducedMotion ? 'idle' : animationState;
+      const mythic = state.activeUnit as MythicHeroVisual;
+      driveMythicHeroAnimation(mythic, targetAnim, 0);
+      if (reducedMotion) {
+        mythic.update(0, 0);
+      }
     } else if (state.activeKind === 'hand') {
       const handVisual = state.activeUnit as PlayerHandVisual;
       const targetPose = reducedMotion ? 'idle' : handPose;

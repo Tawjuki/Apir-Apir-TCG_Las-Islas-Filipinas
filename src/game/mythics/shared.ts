@@ -27,6 +27,8 @@ export interface MythicHeroDefinition {
   accentHex: number;
 }
 
+export type MythicAnimationState = 'idle' | 'walk' | 'attack' | 'defeat';
+
 export interface MythicHeroVisual {
   id: MythicHeroId;
   name: string;
@@ -747,9 +749,86 @@ export interface MythicScaffold {
   finalize: (
     eyesOpenGroup: THREE.Group,
     eyesClosedGroup: THREE.Group,
-    onUpdate: (dt: number, elapsed: number) => void,
+    onUpdate: (
+      dt: number,
+      elapsed: number,
+      animState: MythicAnimationState,
+      animElapsed: number
+    ) => void,
     controls?: MythicFinalizeControls
   ) => MythicHeroVisual;
+}
+
+const mythicAnimationControllers = new WeakMap<
+  MythicHeroVisual,
+  (state: MythicAnimationState, stateElapsed: number) => void
+>();
+
+export function driveMythicHeroAnimation(
+  hero: MythicHeroVisual,
+  state: MythicAnimationState,
+  stateElapsed: number
+): void {
+  mythicAnimationControllers.get(hero)?.(state, stateElapsed);
+}
+
+export function dampMythicValue(
+  current: number,
+  target: number,
+  lambda: number,
+  dt: number
+): number {
+  if (!Number.isFinite(dt) || dt <= 0) return target;
+  return current + (target - current) * (1 - Math.exp(-lambda * Math.min(0.1, dt)));
+}
+
+/**
+ * Evaluates a juicy anticipation -> impact -> follow-through curve around
+ * normalized attack beat peaks (matching MYTHIC_ATTACK_PATTERNS.beatPeaks).
+ */
+export function evalBeatStrikeEnvelope(
+  animElapsed: number,
+  beatPeaks: readonly number[],
+  cycleDuration = 0.72,
+  out?: { anticipation: number; strike: number; recoil: number; progress: number; beatIndex: number }
+): { anticipation: number; strike: number; recoil: number; progress: number; beatIndex: number } {
+  const target = out ?? { anticipation: 0, strike: 0, recoil: 0, progress: 0, beatIndex: 0 };
+  const t = Math.max(0, animElapsed);
+  const p = (t % cycleDuration) / cycleDuration;
+  let maxStrike = 0;
+  let maxWindup = 0;
+  let activeBeatIndex = 0;
+
+  for (let i = 0; i < beatPeaks.length; i++) {
+    const peak = beatPeaks[i];
+    const windCenter = Math.max(0.06, peak - 0.16);
+    const windHalf = 0.15;
+    if (p >= windCenter - windHalf && p <= peak) {
+      const u = (p - (windCenter - windHalf)) / Math.max(0.05, peak - (windCenter - windHalf));
+      const w = Math.sin(Math.min(1, u) * Math.PI);
+      if (w > maxWindup) maxWindup = w;
+    }
+    const strikeWidth = beatPeaks.length > 1 ? 0.14 : 0.18;
+    const dist = Math.abs(p - peak);
+    if (dist < strikeWidth) {
+      const s = Math.cos((dist / strikeWidth) * (Math.PI * 0.5));
+      const sq = s * s;
+      if (sq > maxStrike) {
+        maxStrike = sq;
+        activeBeatIndex = i;
+      }
+    }
+  }
+
+  const lastPeak = beatPeaks[beatPeaks.length - 1] ?? 0.46;
+  const recoil = p > lastPeak ? Math.sin(Math.min(1, (p - lastPeak) / Math.max(0.08, 1 - lastPeak)) * Math.PI) : 0;
+
+  target.anticipation = maxWindup * (1 - maxStrike * 0.85);
+  target.strike = maxStrike;
+  target.recoil = recoil;
+  target.progress = p;
+  target.beatIndex = activeBeatIndex;
+  return target;
 }
 
 interface CachedMythicSlot {
@@ -1133,7 +1212,12 @@ export function createMythicScaffold(config: MythicBuilderConfig): MythicScaffol
   const finalize = (
     eyesOpenGroup: THREE.Group,
     eyesClosedGroup: THREE.Group,
-    onUpdate: (dt: number, elapsed: number) => void,
+    onUpdate: (
+      dt: number,
+      elapsed: number,
+      animState: MythicAnimationState,
+      animElapsed: number
+    ) => void,
     controls?: MythicFinalizeControls
   ): MythicHeroVisual => {
     if (buildingSlots) {
@@ -1151,8 +1235,10 @@ export function createMythicScaffold(config: MythicBuilderConfig): MythicScaffol
     let forceEyesClosed = false;
     let nextBlinkAt = 3.0 + (config.id.length % 4) * 0.4;
     let blinkUntil = 0;
+    let currentAnimState: MythicAnimationState = 'idle';
+    let currentAnimElapsed = 0;
 
-    return {
+    const visual: MythicHeroVisual = {
       id: config.id,
       name: config.name,
       title: config.title,
@@ -1173,13 +1259,17 @@ export function createMythicScaffold(config: MythicBuilderConfig): MythicScaffol
         eyesClosedGroup.visible = closed;
       },
       update: (dt: number, elapsed: number) => {
-        onUpdate(dt, elapsed);
+        onUpdate(dt, elapsed, currentAnimState, currentAnimElapsed);
         if (elapsed >= nextBlinkAt) {
           blinkUntil = elapsed + 0.22;
           nextBlinkAt = elapsed + 3.2 + (Math.sin(elapsed * 11.3) * 0.5 + 0.5) * 2.4;
         }
+        const defeatClosed = currentAnimState === 'defeat' && currentAnimElapsed >= 0.14;
         const shouldCloseEyes =
-          forceEyesClosed || Boolean(controls?.shouldForceEyesClosed?.()) || elapsed < blinkUntil;
+          forceEyesClosed ||
+          defeatClosed ||
+          Boolean(controls?.shouldForceEyesClosed?.()) ||
+          elapsed < blinkUntil;
         if (eyesClosedGroup.visible !== shouldCloseEyes) {
           eyesOpenGroup.visible = !shouldCloseEyes;
           eyesClosedGroup.visible = shouldCloseEyes;
@@ -1192,6 +1282,13 @@ export function createMythicScaffold(config: MythicBuilderConfig): MythicScaffol
         controls?.onDispose?.();
       },
     };
+
+    mythicAnimationControllers.set(visual, (state, stateElapsed) => {
+      currentAnimState = state;
+      currentAnimElapsed = Number.isFinite(stateElapsed) && stateElapsed > 0 ? stateElapsed : 0;
+    });
+
+    return visual;
   };
 
   return {

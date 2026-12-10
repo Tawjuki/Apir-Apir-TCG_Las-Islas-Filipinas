@@ -68,7 +68,30 @@ function makeSkillCtx(
   return { ctx, byFaction };
 }
 
-test('All 20 Food & Tool card definitions exist and build valid composite 3D voxel models', () => {
+const BASELINE_EQUIPMENT_VOXELS: Record<string, number> = {
+  banana_cue: 1517,
+  nilagang_itlog: 6490,
+  pandesal: 8602,
+  chicken_adobo: 10056,
+  halo_halo: 9157,
+  sinigang: 9674,
+  lechon: 5876,
+  taho: 6911,
+  puto: 5314,
+  bibingka: 9819,
+  itak: 1819,
+  kalasag: 2743,
+  pana: 625,
+  salakot: 3752,
+  salapang: 573,
+  sibat: 344,
+  kampilan: 966,
+  lambat: 977,
+  tungkod: 615,
+  kalawit: 576,
+};
+
+test('All 20 Food & Tool card definitions exist and build high-detail (>=1.5x further upgraded) 3D models', () => {
   assert.equal(FOOD_CARD_IDS.length, 10);
   assert.equal(TOOL_CARD_IDS.length, 10);
   assert.equal(ALL_EQUIPMENT_IDS.length, 20);
@@ -91,11 +114,32 @@ test('All 20 Food & Tool card definitions exist and build valid composite 3D vox
     assert.ok(visual.group instanceof THREE.Group);
     let meshCount = 0;
     visual.group.traverse((obj: THREE.Object3D) => {
-      if ((obj as THREE.Mesh).isMesh) meshCount++;
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) {
+        meshCount++;
+        const pos = mesh.geometry?.getAttribute('position');
+        if (pos) {
+          for (let i = 0; i < pos.count; i++) {
+            assert.equal(Number.isFinite(pos.getX(i)), true, `${id} has non-finite vertex X`);
+            assert.equal(Number.isFinite(pos.getY(i)), true, `${id} has non-finite vertex Y`);
+            assert.equal(Number.isFinite(pos.getZ(i)), true, `${id} has non-finite vertex Z`);
+          }
+        }
+      }
     });
+    const baseline = BASELINE_EQUIPMENT_VOXELS[id];
+    const minRequired = Math.ceil(baseline * 1.5);
     assert.ok(
-      meshCount >= 2 && visual.voxelCount >= 16,
-      `${id} should build a valid 3D voxel model (got ${meshCount} meshes, ${visual.voxelCount} voxels)`
+      meshCount >= 2 && visual.voxelCount >= minRequired,
+      `${id} expected >= ${minRequired} voxels (1.5x previous ${baseline}), got ${visual.voxelCount} voxels (${meshCount} meshes)`
+    );
+    assert.ok(
+      visual.widthWorldUnits >= 0.5 && visual.widthWorldUnits <= 2.35,
+      `${id} widthWorldUnits out of expected range: ${visual.widthWorldUnits}`
+    );
+    assert.ok(
+      visual.heightWorldUnits >= 0.5 && visual.heightWorldUnits <= 2.5,
+      `${id} heightWorldUnits out of expected range: ${visual.heightWorldUnits}`
     );
     visual.dispose();
   }

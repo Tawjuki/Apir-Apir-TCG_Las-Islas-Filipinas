@@ -88,6 +88,7 @@ import {
   stepLaneBattle,
   switchPlayerIsland,
   type CardDeployConfirmationPreview,
+  type CardDropZoneSlot,
   type DeployedMythicHudState,
   type EquipItemFailureReason,
   type LaneBattleHudSnapshot,
@@ -106,9 +107,12 @@ import {
 import {
   applyHomography,
   mapVideoNormalizedQuadToViewportPx,
+  scanVideoFrameForAllAruco,
   scanVideoFrameForArucoZone,
+  scanVideoFrameForCardArucoMarkers,
   type ArucoDetectionMode,
   type DetectedArucoMarker,
+  type DetectedCardArucoMarker,
   type HomographyMatrix3x3,
   type Point2D,
 } from '../game/arucoDetector';
@@ -210,6 +214,7 @@ import {
   type BattleCloudTransitionHandle,
 } from './play/BattleCloudTransition';
 import { ArucoMarkersDialog, PhygitalArGate } from './play/PhygitalArGate';
+import { ArucoCardMeshOverlay } from './play/ArucoCardMeshOverlay';
 import { DeployConfirmModal } from './play/DeployConfirmModal';
 import {
   PhygitalCardStagingDock,
@@ -227,7 +232,7 @@ import {
   UnitInspectControlsBar,
   type PrepCameraView,
 } from './play/PlayOverlayBars';
-import { resolveRenderQualityProfile } from '../game/qualityProfile';
+import { resolveRenderQuality, resolveRenderQualityProfile } from '../game/qualityProfile';
 import { sharedMultiplayerClient } from '../game/multiplayerClient';
 import {
   applyServerBattleFrameToClientState,
@@ -354,6 +359,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
   >(null);
   const occupiedArSlotKeysRef = useRef<Set<string>>(new Set());
   const autoDeployedPlacedCodesRef = useRef<Set<string>>(new Set());
+  const autoDeployBlockedRetryAtRef = useRef<Map<string, number>>(new Map());
   const hoveredArSlotIdRef = useRef<string | null>(null);
   const selectStagedPickupRef = useRef<((code: string) => boolean) | null>(null);
   const cancelStagedPickupRef = useRef<((code?: string) => void) | null>(null);
@@ -452,6 +458,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
     })
   );
   const trackedVisibleCardsRef = useRef<TrackedVisibleCard[]>([]);
+  const detectedCardArucoMarkersRef = useRef<DetectedCardArucoMarker[]>([]);
   const evaluateStageDragHoverRef = useRef<
     ((clientX: number, clientY: number) => { valid: boolean; label: string }) | null
   >(null);
@@ -543,6 +550,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
     }),
     mythicalReserve: [...initialDeckSetup.mythicalIds],
     deployedMythics: [],
+    battleUnitProfiles: [],
     phygitalHand: isPhygital
       ? initialPhygitalDeckCards.slice(0, 5).map((entry, idx) => ({
           code: String(idx + 1).padStart(3, '0'),
@@ -642,6 +650,15 @@ export const PlayView: React.FC<PlayViewProps> = ({
     for (const m of battleHud.deployedMythics) {
       needed.add(m.unitId);
     }
+    for (const p of battleHud.battleUnitProfiles) {
+      needed.add(p.unitId);
+    }
+    for (const s of battleHud.dropZoneSlots) {
+      if (s.unitId) needed.add(s.unitId);
+    }
+    for (const s of battleHud.makerSlots) {
+      if (s.unitId) needed.add(s.unitId);
+    }
     for (const s of battleHud.toolFoodSlots) {
       if (s.unitId) needed.add(s.unitId);
     }
@@ -673,6 +690,9 @@ export const PlayView: React.FC<PlayViewProps> = ({
     battleHud.deck,
     battleHud.mythicalReserve,
     battleHud.deployedMythics,
+    battleHud.battleUnitProfiles,
+    battleHud.dropZoneSlots,
+    battleHud.makerSlots,
     battleHud.toolFoodSlots,
     battleHud.activeScanPickup?.cardId,
     battleHud.stagedScanPickups,
@@ -788,6 +808,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
     setVideoDimsLabel(null);
     multiCardTrackerRef.current.reset();
     trackedVisibleCardsRef.current = [];
+    detectedCardArucoMarkersRef.current = [];
     setTrackedVisibleCodes([]);
     setSlotScanState('empty');
     setSlotStatusMessage(null);
@@ -820,6 +841,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       setGreenSignalDetected(false);
       multiCardTrackerRef.current.reset();
       trackedVisibleCardsRef.current = [];
+      detectedCardArucoMarkersRef.current = [];
       setTrackedVisibleCodes([]);
       setSlotScanState('empty');
       setSlotStatusMessage(null);
@@ -992,6 +1014,19 @@ export const PlayView: React.FC<PlayViewProps> = ({
           ctx.fillStyle = '#8BEEC8';
           ctx.font = 'bold 11px ui-monospace, SFMono-Regular, monospace';
           ctx.fillText(`ID ${m.markerId}`, pts[0].x + 4, pts[0].y - 9);
+        }
+
+        for (const cm of detectedCardArucoMarkersRef.current) {
+          const pts = mapVideoNormalizedQuadToViewportPx(cm.corners, vidW, vidH, vpW, vpH, 'contain');
+          ctx.strokeStyle = '#F0C86E';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          ctx.lineTo(pts[1].x, pts[1].y);
+          ctx.lineTo(pts[2].x, pts[2].y);
+          ctx.lineTo(pts[3].x, pts[3].y);
+          ctx.closePath();
+          ctx.stroke();
         }
       }
 
@@ -1168,11 +1203,13 @@ export const PlayView: React.FC<PlayViewProps> = ({
     let lastDrawnTrackedCount = 0;
 
     const runCalibratedCardSlotScan = (vid: HTMLVideoElement) => {
-      if (!arucoZoneActiveRef.current || cardTemplatesRef.current.length === 0) return;
+      if (!arucoZoneActiveRef.current) return;
 
       if (battlePhaseRef.current !== 'player_prep') {
         autoDeployedPlacedCodesRef.current.clear();
+        autoDeployBlockedRetryAtRef.current.clear();
         hoveredArSlotIdRef.current = null;
+        detectedCardArucoMarkersRef.current = [];
         if (
           trackedVisibleCardsRef.current.length > 0 ||
           lastDrawnTrackedCount > 0 ||
@@ -1195,9 +1232,31 @@ export const PlayView: React.FC<PlayViewProps> = ({
         return;
       }
 
-      const frameScan = analyzeVideoFrameForCards(vid, cardTemplatesRef.current);
+      const arMaxDim = resolveRenderQuality(settingsRef.current.qualityPreset).arScanMaxDim;
+      const cardArucoMarkers = scanVideoFrameForCardArucoMarkers(vid, arMaxDim);
+      detectedCardArucoMarkersRef.current = cardArucoMarkers;
+
+      const frameScan =
+        cardTemplatesRef.current.length > 0
+          ? analyzeVideoFrameForCards(vid, cardTemplatesRef.current)
+          : { detections: [], candidateCount: cardArucoMarkers.length, uncertainCount: 0 };
+
+      const combinedDetections = [...frameScan.detections];
+      const seenCodes = new Set(combinedDetections.map((d) => d.code));
+      for (const marker of cardArucoMarkers) {
+        if (seenCodes.has(marker.code)) continue;
+        seenCodes.add(marker.code);
+        combinedDetections.push({
+          code: marker.code,
+          quadNorm: marker.corners,
+          centerNorm: marker.center,
+          confidence: Math.max(0.86, marker.confidence),
+          margin: 0.35,
+        });
+      }
+
       const step = multiCardTrackerRef.current.pushFrame(
-        frameScan.detections,
+        combinedDetections,
         performance.now(),
         frameScan.uncertainCount
       );
@@ -1205,6 +1264,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
 
       for (const removedCode of step.removedCodesThisFrame) {
         autoDeployedPlacedCodesRef.current.delete(removedCode);
+        autoDeployBlockedRetryAtRef.current.delete(removedCode);
       }
 
       const trackedCodes = step.trackedCards.map((c) => c.code);
@@ -1223,6 +1283,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       const activeCoords = boardCoordinateSystemRef.current;
       if (activeCoords) {
         const cfg = activeCoords.calibration.boardConfig;
+        const nowScanMs = performance.now();
         for (const card of step.trackedCards) {
           const boardNorm = activeCoords.cameraNormToBoardNorm(card.centerNorm);
           if (!boardNorm) continue;
@@ -1230,14 +1291,14 @@ export const PlayView: React.FC<PlayViewProps> = ({
           if (hoverHit) {
             nextHoverSlotId = hoverHit.slot.id;
           }
-          if (!autoDeployedPlacedCodesRef.current.has(card.code)) {
+          const retryAt = autoDeployBlockedRetryAtRef.current.get(card.code) ?? 0;
+          if (!autoDeployedPlacedCodesRef.current.has(card.code) && nowScanMs >= retryAt) {
             const placeStatus = autoPlacePhysicalCardInSlotRef.current?.(card.code, boardNorm);
-            if (
-              placeStatus === 'placed' ||
-              placeStatus === 'already_deployed' ||
-              placeStatus === 'blocked'
-            ) {
+            if (placeStatus === 'placed' || placeStatus === 'already_deployed') {
               autoDeployedPlacedCodesRef.current.add(card.code);
+              autoDeployBlockedRetryAtRef.current.delete(card.code);
+            } else if (placeStatus === 'blocked') {
+              autoDeployBlockedRetryAtRef.current.set(card.code, nowScanMs + 1500);
             }
           }
         }
@@ -1334,8 +1395,10 @@ export const PlayView: React.FC<PlayViewProps> = ({
         }
 
         if (!manager.isCalibrated()) {
-          // PHASE 1: One-time Board Calibration (requires reliable marker lock before showing island)
-          const scanRes = scanVideoFrameForArucoZone(vid, arucoZoneModeRef.current, 480);
+          // PHASE 1: One-time Board Calibration (also scan card ArUco markers 0..29 for live 3D character overlay)
+          const arMaxDim = resolveRenderQuality(settingsRef.current.qualityPreset).arScanMaxDim;
+          const scanRes = scanVideoFrameForAllAruco(vid, arucoZoneModeRef.current, arMaxDim);
+          detectedCardArucoMarkersRef.current = scanRes.cardMarkers;
           const result = manager.pushCalibrationScan(
             scanRes,
             cameraMeta,
@@ -1359,7 +1422,8 @@ export const PlayView: React.FC<PlayViewProps> = ({
         // Never hide, reset, or recalculate the calibrated board when markers are covered!
         // Keep a subtle board outline synced & perform lightweight passive movement checks.
         if (tickCount % 8 === 0) {
-          const passiveScan = scanVideoFrameForArucoZone(vid, arucoZoneModeRef.current, 480);
+          const passiveDim = Math.min(480, resolveRenderQuality(settingsRef.current.qualityPreset).arScanMaxDim);
+          const passiveScan = scanVideoFrameForArucoZone(vid, arucoZoneModeRef.current, passiveDim);
           const movement = manager.checkForMovement(passiveScan, cameraMeta);
           if (movement.moved && movement.reason) {
             setCalibrationStatus('recalibration_suggested');
@@ -1408,11 +1472,12 @@ export const PlayView: React.FC<PlayViewProps> = ({
     void (async () => {
       setAssetsReady(false);
       reportProgress(6, 'Initializing 3D Sanctuary Renderer...', 'Allocating WebGL context');
+      const softwareGl = detectSoftwareGl();
       const qualityProfile = resolveRenderQualityProfile(
         settingsRef.current.qualityPreset,
-        detectSoftwareGl()
+        softwareGl
       );
-      const isSoftwareGl = qualityProfile.isLow;
+      const isLowQuality = qualityProfile.isLow;
 
       const isPhygitalScene = playModeRef.current === 'phygital';
       let renderer: THREE.WebGLRenderer;
@@ -1539,9 +1604,11 @@ export const PlayView: React.FC<PlayViewProps> = ({
     sunLight.position.set(-72, 195, 110);
     sunLight.target.position.set(0, -17, 30);
     scene.add(sunLight.target);
-    sunLight.castShadow = !isSoftwareGl;
-    sunLight.shadow.mapSize.width = 1024;
-    sunLight.shadow.mapSize.height = 1024;
+    sunLight.castShadow = qualityProfile.shadowsEnabled;
+    if (qualityProfile.shadowsEnabled && qualityProfile.shadowMapSize > 0) {
+      sunLight.shadow.mapSize.width = qualityProfile.shadowMapSize;
+      sunLight.shadow.mapSize.height = qualityProfile.shadowMapSize;
+    }
     sunLight.shadow.camera.near = 20;
     sunLight.shadow.camera.far = 520;
     const d = 215;
@@ -1626,7 +1693,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       systemaWhiteEmissiveMat,
     };
 
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = qualityProfile.getMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
 
     // Turntable pivot rotating the 0.5m x 0.5m board assembly over the stationary 1.5m x 1.5m walnut table
     const boardPivot = new THREE.Group();
@@ -1674,7 +1741,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           true,
           boxGeo,
           islandBundleMats,
-          isSoftwareGl
+          isLowQuality
         );
         bundle.group.visible = false;
         westIslandHolder.add(bundle.group);
@@ -1691,7 +1758,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           true,
           boxGeo,
           islandBundleMats,
-          isSoftwareGl
+          isLowQuality
         );
         bundle.group.visible = false;
         eastIslandHolder.add(bundle.group);
@@ -1746,7 +1813,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       generateSideIslandVoxelWorld('bridge', 0),
       boxGeo,
       islandBundleMats,
-      isSoftwareGl
+      isLowQuality
     );
     bridgeBundle.setRevealProgress(0);
     bridgeBundle.group.visible = false;
@@ -1754,7 +1821,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
     earlyCleanups.push(() => bridgeBundle.dispose());
 
     if (!portraitStudioRef.current) {
-      portraitStudioRef.current = createUnitPortraitStudio();
+      portraitStudioRef.current = createUnitPortraitStudio(settingsRef.current.qualityPreset);
     }
     const portraitStudio = portraitStudioRef.current;
     if (portraitStudio) {
@@ -1773,7 +1840,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       for (const id of ALL_EQUIPMENT_IDS) pushPreload(id);
       for (const u of DECK_ELIGIBLE_UNITS) pushPreload(u.id);
 
-      const batchSize = isSoftwareGl ? 8 : 4;
+      const batchSize = qualityProfile.batchBuildSize;
       for (let i = 0; i < preloadIds.length; i += batchSize) {
         if (cancelled) {
           runEarlyCleanups();
@@ -1855,7 +1922,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
     teleportFxGroup.add(teleportRingMesh);
 
     // Stationary walnut table + mechanical rotator base, and rotating board sky/sea/clouds assembly
-    const islandMonuments = createFloatingIslandMonuments(!isSoftwareGl, !isSoftwareGl, maxAniso);
+    const islandMonuments = createFloatingIslandMonuments(!isLowQuality, qualityProfile.shadowsEnabled, maxAniso);
     islandMonuments.tableGroup.visible = !isPhygitalScene;
     islandMonuments.boardGroup.visible = !isPhygitalScene;
     westTeleportPivot.visible = !isPhygitalScene;
@@ -1865,19 +1932,19 @@ export const PlayView: React.FC<PlayViewProps> = ({
     const phygitalTableDisposables: Array<{ dispose: () => void }> = [];
 
     // 3 Vertical Minimal Outlined Deployment Zones + Enlarged Floating Card Rack + Lidless 10-Card Supply Box (Shop hidden for now)
-    const cardDropZone = createCardDropZone3D(!isSoftwareGl, !isSoftwareGl, maxAniso);
+    const cardDropZone = createCardDropZone3D(!isLowQuality, qualityProfile.shadowsEnabled, maxAniso);
     cardDropZone.group.visible = true;
     cardTrayPivot.add(cardDropZone.group);
-    const cardRack = createCardRack3D(!isSoftwareGl, !isSoftwareGl, maxAniso);
+    const cardRack = createCardRack3D(!isLowQuality, qualityProfile.shadowsEnabled, maxAniso);
     cardRack.group.visible = !isPhygitalScene;
     cardTrayPivot.add(cardRack.group);
-    const cardBox = createCardBox3D(!isSoftwareGl, !isSoftwareGl, maxAniso);
+    const cardBox = createCardBox3D(!isLowQuality, qualityProfile.shadowsEnabled, maxAniso);
     cardBox.group.visible = !isPhygitalScene;
     cardTrayPivot.add(cardBox.group);
-    const shopCabinet = createShopCabinet3D(!isSoftwareGl, !isSoftwareGl, maxAniso);
+    const shopCabinet = createShopCabinet3D(!isLowQuality, qualityProfile.shadowsEnabled, maxAniso);
     shopCabinet.group.visible = false;
     cardTrayPivot.add(shopCabinet.group);
-    const cardPickFlights = createCardPickFlightPool(!isSoftwareGl, !isSoftwareGl, maxAniso);
+    const cardPickFlights = createCardPickFlightPool(!isLowQuality, qualityProfile.shadowsEnabled, maxAniso);
     cardTrayPivot.add(cardPickFlights.group);
     cardTrayPivot.visible = true;
     cardTrayPivot.updateMatrixWorld(true);
@@ -2146,7 +2213,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
         prevYaw === undefined ||
         forceSnap ||
         jumpedFar ||
-        isSoftwareGl ||
+        softwareGl ||
         settingsRef.current.reducedMotion
       ) {
         unitSmoothedYaw.set(uid, targetHeading);
@@ -2178,21 +2245,21 @@ export const PlayView: React.FC<PlayViewProps> = ({
         visual.resetForPool?.({
           position: { x, y, z },
           heading,
-          castShadow: !isSoftwareGl,
+          castShadow: qualityProfile.shadowsEnabled,
         });
       } else {
         visual = isMythicHeroId(unitId)
           ? createMythicUnitVisualAdapter(unitId, {
               position: { x, y, z },
               heading,
-              castShadow: !isSoftwareGl,
+              castShadow: qualityProfile.shadowsEnabled,
               maxAnisotropy: maxAniso,
               faction,
             })
           : createUnitModel(unitId, {
               position: { x, y, z },
               heading,
-              castShadow: !isSoftwareGl,
+              castShadow: qualityProfile.shadowsEnabled,
               maxAnisotropy: maxAniso,
               faction,
             });
@@ -2348,7 +2415,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           if (slot.status === 'occupied' && slot.buildingKind) {
             const bVisual = createVoxelBuilding(slot.buildingKind as BuildingId, {
               position: { x: slot.center.x, y: slot.center.y, z: slot.center.z },
-              castShadow: !isSoftwareGl,
+              castShadow: qualityProfile.shadowsEnabled,
               maxAnisotropy: maxAniso,
             });
             bVisual.group.scale.set(1, 1, 1);
@@ -2597,55 +2664,70 @@ export const PlayView: React.FC<PlayViewProps> = ({
       // Card Drop Zone starts empty; cards appear only after player places them into slots
       cardDropZone.syncSlots(
         [...battleState.dropZoneSlots, ...battleState.makerSlots, ...battleState.toolFoodSlots],
-        portraitUrlsRef.current
+        portraitUrlsRef.current,
+        { keepDeployedActive: isPhygitalScene }
       );
       cardBox.syncBox(battleState.cardBox, portraitUrlsRef.current);
       syncCardRackHand(true);
       cardTrayPivot.updateMatrixWorld(true);
-      activeDropUidSet.clear();
-      for (let i = 0; i < battleState.dropZoneSlots.length; i++) {
-        const slot = battleState.dropZoneSlots[i];
-        if (slot.uid && slot.unitId && !slot.deployed && !isEquipmentCardId(slot.unitId)) {
-          activeDropUidSet.add(slot.uid);
+      const showArPrepSlotModel = isPhygitalScene && battleState.phase === 'player_prep';
+      const syncSlotModelList = (slotList: readonly CardDropZoneSlot[]) => {
+        for (let i = 0; i < slotList.length; i++) {
+          const slot = slotList[i];
+          const shouldDisplay = showArPrepSlotModel || !slot.deployed;
+          if (slot.uid && slot.unitId && shouldDisplay && !isEquipmentCardId(slot.unitId)) {
+            activeDropUidSet.add(slot.uid);
+          }
         }
-      }
+      };
+      activeDropUidSet.clear();
+      syncSlotModelList(battleState.dropZoneSlots);
+      syncSlotModelList(battleState.makerSlots);
+
       for (const [uid, visual] of dropZoneVisuals.entries()) {
         if (!activeDropUidSet.has(uid)) {
           releaseUnitVisual(visual);
           dropZoneVisuals.delete(uid);
         }
       }
-      for (let i = 0; i < battleState.dropZoneSlots.length; i++) {
-        const slot = battleState.dropZoneSlots[i];
-        if (
-          slot.uid &&
-          slot.unitId &&
-          !slot.deployed &&
-          !isEquipmentCardId(slot.unitId) &&
-          !dropZoneVisuals.has(slot.uid)
-        ) {
-          const anchor = cardDropZone.getSlotAnchor(slot.sectionIndex, slot.slotIndex);
-          _dzSlotWorldTmp.set(anchor.localX, anchor.localY, anchor.localZ);
-          cardTrayPivot.localToWorld(_dzSlotWorldTmp);
-          const visual = acquireUnitVisual(
-            slot.unitId,
-            'allies',
-            _dzSlotWorldTmp.x,
-            _dzSlotWorldTmp.y,
-            _dzSlotWorldTmp.z,
-            DROP_ZONE_WORLD_HEADING,
-            'idle',
-            scene
-          );
-          visual.group.scale.setScalar(DROP_ZONE_MODEL_SCALE);
-          dropZoneVisuals.set(slot.uid, visual);
+
+      const ensureSlotModel = (slotList: readonly CardDropZoneSlot[]) => {
+        for (let i = 0; i < slotList.length; i++) {
+          const slot = slotList[i];
+          const shouldDisplay = showArPrepSlotModel || !slot.deployed;
+          if (
+            slot.uid &&
+            slot.unitId &&
+            shouldDisplay &&
+            !isEquipmentCardId(slot.unitId) &&
+            !dropZoneVisuals.has(slot.uid)
+          ) {
+            const anchor = cardDropZone.getSlotAnchor(slot.sectionIndex, slot.slotIndex);
+            _dzSlotWorldTmp.set(anchor.localX, anchor.localY, anchor.localZ);
+            cardTrayPivot.localToWorld(_dzSlotWorldTmp);
+            const visual = acquireUnitVisual(
+              slot.unitId,
+              'allies',
+              _dzSlotWorldTmp.x,
+              _dzSlotWorldTmp.y,
+              _dzSlotWorldTmp.z,
+              DROP_ZONE_WORLD_HEADING,
+              'idle',
+              scene
+            );
+            visual.group.scale.setScalar(DROP_ZONE_MODEL_SCALE);
+            dropZoneVisuals.set(slot.uid, visual);
+          }
         }
-      }
+      };
+      ensureSlotModel(battleState.dropZoneSlots);
+      ensureSlotModel(battleState.makerSlots);
 
       activeToolFoodDropUidSet.clear();
       for (let i = 0; i < battleState.toolFoodSlots.length; i++) {
         const tSlot = battleState.toolFoodSlots[i];
-        if (tSlot.uid && tSlot.unitId && !tSlot.deployed && isEquipmentCardId(tSlot.unitId)) {
+        const shouldDisplay = showArPrepSlotModel || !tSlot.deployed;
+        if (tSlot.uid && tSlot.unitId && shouldDisplay && isEquipmentCardId(tSlot.unitId)) {
           activeToolFoodDropUidSet.add(tSlot.uid);
         }
       }
@@ -2658,10 +2740,11 @@ export const PlayView: React.FC<PlayViewProps> = ({
       }
       for (let i = 0; i < battleState.toolFoodSlots.length; i++) {
         const tSlot = battleState.toolFoodSlots[i];
+        const shouldDisplay = showArPrepSlotModel || !tSlot.deployed;
         if (
           tSlot.uid &&
           tSlot.unitId &&
-          !tSlot.deployed &&
+          shouldDisplay &&
           isEquipmentCardId(tSlot.unitId) &&
           !toolFoodDropVisuals.has(tSlot.uid)
         ) {
@@ -2671,10 +2754,11 @@ export const PlayView: React.FC<PlayViewProps> = ({
           const eqVisual = createEquipmentModel(tSlot.unitId, {
             position: { x: _dzSlotWorldTmp.x, y: _dzSlotWorldTmp.y, z: _dzSlotWorldTmp.z },
             heading: DROP_ZONE_WORLD_HEADING,
-            castShadow: !isSoftwareGl,
+            castShadow: qualityProfile.shadowsEnabled,
             maxAnisotropy: maxAniso,
             scale: 1.55,
             rotateSlowly: true,
+            qualityTier: qualityProfile.equipmentQuality,
           });
           scene.add(eqVisual.group);
           toolFoodDropVisuals.set(tSlot.uid, eqVisual);
@@ -2799,7 +2883,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       return;
     }
 
-    if (!isSoftwareGl) {
+    if (qualityProfile.enableShaderPrewarm) {
       renderer.compile(scene, camera);
     }
 
@@ -2894,7 +2978,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
 
       const emissiveInterval = settingsRef.current.reducedMotion
         ? Infinity
-        : isSoftwareGl || battleState.units.length + battleState.miniatures.length > 20
+        : isLowQuality || battleState.units.length + battleState.miniatures.length > 20
           ? 0.05
           : 0;
       if (lastEmissiveUpdateAt < 0 || elapsed - lastEmissiveUpdateAt >= emissiveInterval) {
@@ -2907,7 +2991,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       // 4a. Prep <-> Battle island staging: center & scale up Player Island in Prep,
       // then scale down back to West dock and drop Enemy Island from the sky for Battle
       const isPrepSingleIsland = battleState.phase === 'player_prep';
-      const immediateStaging = isSoftwareGl || settingsRef.current.reducedMotion;
+      const immediateStaging = softwareGl || settingsRef.current.reducedMotion;
       if (prevStagingIsPrep !== isPrepSingleIsland) {
         prevStagingIsPrep = isPrepSingleIsland;
         battleStagingElapsed = 0;
@@ -2949,7 +3033,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       if (westTeleportStage !== 'idle') {
         westTeleportActive = true;
         buildingsTransformDirty = true;
-        westTeleportElapsed += isSoftwareGl ? 1 : dt;
+        westTeleportElapsed += softwareGl ? 1 : dt;
 
         if (westTeleportStage === 'out') {
           const rawP = Math.min(1, westTeleportElapsed / TELEPORT_OUT_DUR);
@@ -3234,11 +3318,12 @@ export const PlayView: React.FC<PlayViewProps> = ({
       if (
         battleState.isMultiplayer &&
         multiplayerSessionRef.current?.role === 'host' &&
-        (battleState.phase === 'battle' || battleState.phase === 'player_prep' || battleState.phase === 'finished') &&
-        (battleState.phase !== lastMpFramePhase || now - lastMpFrameAt >= 120)
+        (battleState.phase === 'battle' || battleState.phase === 'player_prep' || battleState.phase === 'finished')
       ) {
-        lastMpFrameAt = now;
-        lastMpFramePhase = battleState.phase;
+        const now = performance.now();
+        if (battleState.phase !== lastMpFramePhase || now - lastMpFrameAt >= 120) {
+          lastMpFrameAt = now;
+          lastMpFramePhase = battleState.phase;
         const mpSession = multiplayerSessionRef.current;
         const events = {
           sparks: battleEvents.sparks,
@@ -3266,6 +3351,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
             mpClientUidByServerUid
           ),
         });
+        }
       }
       if (battleEvents.roundCardsGranted > 0) {
         if (isPhygitalScene) {
@@ -3324,7 +3410,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
         if (slot && !battleBuildingVisuals.has(slot.id)) {
           const bVisual = createVoxelBuilding(built.buildingId, {
             position: { x: slot.center.x, y: slot.center.y, z: slot.center.z },
-            castShadow: !isSoftwareGl,
+            castShadow: qualityProfile.shadowsEnabled,
             maxAnisotropy: maxAniso,
           });
           boardPivot.add(bVisual.group);
@@ -3578,7 +3664,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
 
         if (!useCrowdLod || isInspected || isMapDragged) {
           visual.setDetailLevel?.('high');
-          visual.setCastShadow?.(!isSoftwareGl);
+          visual.setCastShadow?.(qualityProfile.shadowsEnabled);
           visual.update(dt, elapsed, animToPlay);
         } else {
           const dx = _unitWorldPos.x - camFocusX;
@@ -3615,7 +3701,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           const { unit, visual } = visibleUnitEntries[i];
           const lod: UnitLodLevel = i < highBudget ? 'high' : i < medBudget ? 'medium' : 'low';
           visual.setDetailLevel?.(lod);
-          visual.setCastShadow?.(!isSoftwareGl && i < shadowBudget);
+          visual.setCastShadow?.(qualityProfile.shadowsEnabled && i < shadowBudget);
           const animToPlay =
             isInspecting && inspectUnitUid === unit.uid && manualInspectAnim !== null
               ? manualInspectAnim
@@ -3690,65 +3776,72 @@ export const PlayView: React.FC<PlayViewProps> = ({
       if (dropZoneVisuals.size > 0) {
         cardTrayPivot.updateMatrixWorld();
       }
-      for (let i = 0; i < battleState.dropZoneSlots.length; i++) {
-        const slot = battleState.dropZoneSlots[i];
-        if (!slot.uid || !slot.unitId || slot.deployed) continue;
-        const visual = dropZoneVisuals.get(slot.uid);
-        if (!visual) continue;
-        const anchor = cardDropZone.getSlotAnchor(slot.sectionIndex, slot.slotIndex);
-        _dzSlotWorldTmp.set(anchor.localX, anchor.localY, anchor.localZ);
-        cardTrayPivot.localToWorld(_dzSlotWorldTmp);
-        const isDragged =
-          activeDragDropSlot !== null &&
-          activeDragDropSlot.sectionIndex === slot.sectionIndex &&
-          activeDragDropSlot.slotIndex === slot.slotIndex &&
-          dragBoardLocalPos !== null;
-        const isPicked =
-          pickedDropSlotRef.current !== null &&
-          pickedDropSlotRef.current.sectionIndex === slot.sectionIndex &&
-          pickedDropSlotRef.current.slotIndex === slot.slotIndex;
-        const carryPos = isDragged
-          ? dragBoardLocalPos
-          : isPicked && pickedHoverBoardLocal
-            ? pickedHoverBoardLocal
-            : null;
+      const updateSlotVisualList = (slotList: readonly CardDropZoneSlot[]) => {
+        const showArPrepSlotModel = isPhygitalScene && battleState.phase === 'player_prep';
+        for (let i = 0; i < slotList.length; i++) {
+          const slot = slotList[i];
+          if (!slot.uid || !slot.unitId || (!showArPrepSlotModel && slot.deployed)) continue;
+          const visual = dropZoneVisuals.get(slot.uid);
+          if (!visual) continue;
+          const anchor = cardDropZone.getSlotAnchor(slot.sectionIndex, slot.slotIndex);
+          _dzSlotWorldTmp.set(anchor.localX, anchor.localY, anchor.localZ);
+          cardTrayPivot.localToWorld(_dzSlotWorldTmp);
+          const isDragged =
+            !slot.deployed &&
+            activeDragDropSlot !== null &&
+            activeDragDropSlot.sectionIndex === slot.sectionIndex &&
+            activeDragDropSlot.slotIndex === slot.slotIndex &&
+            dragBoardLocalPos !== null;
+          const isPicked =
+            !slot.deployed &&
+            pickedDropSlotRef.current !== null &&
+            pickedDropSlotRef.current.sectionIndex === slot.sectionIndex &&
+            pickedDropSlotRef.current.slotIndex === slot.slotIndex;
+          const carryPos = isDragged
+            ? dragBoardLocalPos
+            : isPicked && pickedHoverBoardLocal
+              ? pickedHoverBoardLocal
+              : null;
 
-        if (carryPos) {
-          if (carryPos.overDeployment) {
-            mapWestBoardCoords(
-              carryPos.x,
-              DEPLOYMENT_GROUND_Y + 4.8,
-              carryPos.z,
-              _dzCarryWorldTmp
+          if (carryPos) {
+            if (carryPos.overDeployment) {
+              mapWestBoardCoords(
+                carryPos.x,
+                DEPLOYMENT_GROUND_Y + 4.8,
+                carryPos.z,
+                _dzCarryWorldTmp
+              );
+              boardPivot.localToWorld(_dzCarryWorldTmp);
+              visual.group.position.copy(_dzCarryWorldTmp);
+              visual.group.rotation.y = currentBoardYaw + Math.PI / 2;
+              visual.group.scale.setScalar(1.55 * westCurScale);
+            } else {
+              _dzCarryWorldTmp.set(carryPos.x, DROP_ZONE_UNIT_STAND_Y + 6.4, carryPos.z);
+              cardTrayPivot.localToWorld(_dzCarryWorldTmp);
+              visual.group.position.copy(_dzCarryWorldTmp);
+              visual.group.rotation.y = DROP_ZONE_WORLD_HEADING;
+              visual.group.scale.setScalar(DROP_ZONE_MODEL_SCALE);
+            }
+          } else if (isPicked) {
+            visual.group.position.set(
+              _dzSlotWorldTmp.x,
+              _dzSlotWorldTmp.y + 2.5 + Math.sin(elapsed * 4.5) * 0.35,
+              _dzSlotWorldTmp.z
             );
-            boardPivot.localToWorld(_dzCarryWorldTmp);
-            visual.group.position.copy(_dzCarryWorldTmp);
-            visual.group.rotation.y = currentBoardYaw + Math.PI / 2;
-            visual.group.scale.setScalar(1.55 * westCurScale);
+            visual.group.rotation.y = DROP_ZONE_WORLD_HEADING + Math.sin(elapsed * 2.2) * 0.2;
+            visual.group.scale.setScalar(DROP_ZONE_MODEL_SCALE * 1.08);
           } else {
-            _dzCarryWorldTmp.set(carryPos.x, DROP_ZONE_UNIT_STAND_Y + 6.4, carryPos.z);
-            cardTrayPivot.localToWorld(_dzCarryWorldTmp);
-            visual.group.position.copy(_dzCarryWorldTmp);
+            visual.group.position.copy(_dzSlotWorldTmp);
             visual.group.rotation.y = DROP_ZONE_WORLD_HEADING;
             visual.group.scale.setScalar(DROP_ZONE_MODEL_SCALE);
           }
-        } else if (isPicked) {
-          visual.group.position.set(
-            _dzSlotWorldTmp.x,
-            _dzSlotWorldTmp.y + 2.5 + Math.sin(elapsed * 4.5) * 0.35,
-            _dzSlotWorldTmp.z
-          );
-          visual.group.rotation.y = DROP_ZONE_WORLD_HEADING + Math.sin(elapsed * 2.2) * 0.2;
-          visual.group.scale.setScalar(DROP_ZONE_MODEL_SCALE * 1.08);
-        } else {
-          visual.group.position.copy(_dzSlotWorldTmp);
-          visual.group.rotation.y = DROP_ZONE_WORLD_HEADING;
-          visual.group.scale.setScalar(DROP_ZONE_MODEL_SCALE);
+          visual.setDetailLevel?.('high');
+          visual.setCastShadow?.(qualityProfile.shadowsEnabled);
+          visual.update(dt, elapsed, 'idle');
         }
-        visual.setDetailLevel?.('high');
-        visual.setCastShadow?.(!isSoftwareGl);
-        visual.update(dt, elapsed, 'idle');
-      }
+      };
+      updateSlotVisualList(battleState.dropZoneSlots);
+      updateSlotVisualList(battleState.makerSlots);
 
       for (const eqVisual of toolFoodDropVisuals.values()) {
         eqVisual.update(dt, elapsed);
@@ -3971,7 +4064,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           handModeBlendTimer = Math.max(0, handModeBlendTimer - dt);
         }
 
-        if (!rightHandInitialized || isSoftwareGl || settingsRef.current.reducedMotion) {
+        if (!rightHandInitialized || softwareGl || settingsRef.current.reducedMotion) {
           rightHandDampX = cursorPose.position[0];
           rightHandDampY = cursorPose.position[1];
           rightHandDampZ = cursorPose.position[2];
@@ -4040,7 +4133,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
 
       const buildingAnimInterval = settingsRef.current.reducedMotion
         ? Infinity
-        : isSoftwareGl || totalUnits > 24
+        : isLowQuality || totalUnits > 24
           ? 0.05
           : 0;
       const shouldUpdateBuildingAnim =
@@ -4083,7 +4176,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
         buildingsTransformDirty = false;
       }
 
-      vfxPools.update(isSoftwareGl ? battleSimDt : dt, elapsed);
+      vfxPools.update(softwareGl ? battleSimDt : dt, elapsed);
 
       if (battleState.phase !== 'player_prep') {
         if (selectedHandIndexRef.current !== null) {
@@ -4134,12 +4227,14 @@ export const PlayView: React.FC<PlayViewProps> = ({
           targetCamX = 0;
           targetCamY = DEFAULT_CAMERA_Y;
           targetCamZ = DEFAULT_CAMERA_Z;
+          syncDropZoneEntities();
         } else {
           setPrepCameraView('board');
           prepCameraViewRef.current = 'board';
           targetCamX = 0;
           targetCamY = DEFAULT_CAMERA_Y;
           targetCamZ = DEFAULT_CAMERA_Z;
+          syncDropZoneEntities();
           if (
             battleState.isMultiplayer &&
             battleState.phase === 'ai_prep' &&
@@ -4174,7 +4269,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
         isPhygitalScene && assetsReadyRef.current && !arucoZoneActiveRef.current;
       const rawDt = phygitalGatePaused ? 0 : Math.max(0, (now - lastTime) / 1000);
       const dt = Math.min(rawDt, 0.05);
-      const battleSimDt = phygitalGatePaused ? 0 : isSoftwareGl ? Math.min(rawDt, 0.5) : dt;
+      const battleSimDt = phygitalGatePaused ? 0 : softwareGl ? Math.min(rawDt, 0.5) : dt;
       const camDt = Math.min(rawDt, 0.05);
       lastTime = now;
       const elapsed = (now - startTime) / 1000;
@@ -4186,7 +4281,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       if (currentBoardYaw !== boardYawTo) {
         boardTurnElapsed = Math.min(
           BOARD_TURN_DURATION,
-          boardTurnElapsed + (isSoftwareGl ? BOARD_TURN_DURATION : camDt)
+          boardTurnElapsed + (softwareGl ? BOARD_TURN_DURATION : camDt)
         );
         const rawT = boardTurnElapsed / BOARD_TURN_DURATION;
         const easedT = rawT * rawT * rawT * (rawT * (rawT * 6 - 15) + 10);
@@ -4216,7 +4311,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           boardYawTo,
           boardTurnElapsed
         );
-      const instantCloudSwitch = isSoftwareGl || settingsRef.current.reducedMotion;
+      const instantCloudSwitch = softwareGl || settingsRef.current.reducedMotion;
       if (wantBattleBuildingCam !== prevWantBattleBuildingCam) {
         prevWantBattleBuildingCam = wantBattleBuildingCam;
         if (instantCloudSwitch) {
@@ -4297,7 +4392,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
 
       const targetTiltBlend =
         !isArPrepCam && isPrepPhaseCam && prepCameraViewRef.current === 'deck' ? 1 : 0;
-      if (isSoftwareGl) {
+      if (softwareGl) {
         currentCamX = targetCamX;
         currentCamY = targetCamY;
         currentCamZ = targetCamZ;
@@ -4333,7 +4428,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       }
 
       const targetBlend = isInspecting ? 1 : 0;
-      if (isSoftwareGl) {
+      if (softwareGl) {
         inspectBlend = targetBlend;
         currentOrbitYaw = targetOrbitYaw;
         currentOrbitPitch = targetOrbitPitch;
@@ -4366,7 +4461,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           camera.lookAt(_blendLookAt);
         }
       } else {
-        if (!isSoftwareGl) {
+        if (!softwareGl) {
           currentOrbitYaw = THREE.MathUtils.damp(currentOrbitYaw, targetOrbitYaw, 14, camDt);
           currentOrbitPitch = THREE.MathUtils.damp(currentOrbitPitch, targetOrbitPitch, 14, camDt);
           currentOrbitDistance = THREE.MathUtils.damp(currentOrbitDistance, targetOrbitDistance, 14, camDt);
@@ -4449,7 +4544,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
             requestRender();
           }
         };
-        if (isSoftwareGl) {
+        if (softwareGl) {
           afterDraw(done);
         } else {
           done();
@@ -4837,7 +4932,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
         camera.updateMatrixWorld();
         cardRack.getCardRestTransformLocal(res.handIndex, _pickEndPosTmp, _pickEndQuatTmp);
         const flightDuration =
-          isSoftwareGl || settingsRef.current.reducedMotion ? 0.12 : 0.44;
+          softwareGl || settingsRef.current.reducedMotion ? 0.12 : 0.44;
         cardPickFlights.launch(
           res.unitId,
           res.handIndex,
@@ -5331,7 +5426,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           }
         }
         if (res.moved && res.moved.length > 0) {
-          const dur = settingsRef.current.reducedMotion || isSoftwareGl ? 0.01 : 0.26;
+          const dur = settingsRef.current.reducedMotion || softwareGl ? 0.01 : 0.26;
           for (const rec of res.moved) {
             unitFormationGlides.set(rec.uid, {
               fromX: rec.fromX,
@@ -5514,7 +5609,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           }
         }
         if (res.moved && res.moved.length > 0) {
-          const dur = settingsRef.current.reducedMotion || isSoftwareGl ? 0.01 : 0.26;
+          const dur = settingsRef.current.reducedMotion || softwareGl ? 0.01 : 0.26;
           for (const rec of res.moved) {
             unitFormationGlides.set(rec.uid, {
               fromX: rec.fromX,
@@ -5604,7 +5699,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       hoveredCardBox = false;
       hoveredShopCabinet = false;
       hoveredShopSlotIndex = null;
-      if (isSoftwareGl) {
+      if (softwareGl) {
         prepHeadTiltBlend = nextView === 'deck' ? 1 : 0;
       }
       syncCardRackHand(true);
@@ -5731,7 +5826,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
       if (!res.ok) return;
       if (res.changed) {
         teleportTargetWestIsland = nextIndex;
-        if (isSoftwareGl || settingsRef.current.reducedMotion) {
+        if (softwareGl || settingsRef.current.reducedMotion) {
           completeWestTeleportImmediately();
           const themeAccent = parseInt(
             WEST_ISLAND_THEMES[nextIndex].accentHex.replace('#', ''),
@@ -5770,7 +5865,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           toX: rec.toX,
           toZ: rec.toZ,
           elapsed: 0,
-          duration: settingsRef.current.reducedMotion || isSoftwareGl ? 0.01 : 0.28,
+          duration: settingsRef.current.reducedMotion || softwareGl ? 0.01 : 0.28,
         });
         for (let k = 0; k < 3; k++) {
           const boardSpark = mapWestBoardCoords(
@@ -5864,7 +5959,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
         unitLastLogicalZ.set(s.uid, s.z);
         battleUnitVisuals.set(s.uid, visual);
         if (res.moved && res.moved.length > 0) {
-          const dur = settingsRef.current.reducedMotion || isSoftwareGl ? 0.01 : 0.26;
+          const dur = settingsRef.current.reducedMotion || softwareGl ? 0.01 : 0.26;
           for (const rec of res.moved) {
             unitFormationGlides.set(rec.uid, {
               fromX: rec.fromX,
@@ -6245,6 +6340,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           maxAnisotropy: maxAniso,
           scale: 1.85 * westCurScale,
           rotateSlowly: true,
+          qualityTier: qualityProfile.equipmentQuality,
         });
         boardPivot.add(equipmentVisual.group);
       } else {
@@ -6707,7 +6803,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
         }
       }
       if (res.moved && res.moved.length > 0) {
-        const dur = settingsRef.current.reducedMotion || isSoftwareGl ? 0.01 : 0.26;
+        const dur = settingsRef.current.reducedMotion || softwareGl ? 0.01 : 0.26;
         for (const rec of res.moved) {
           unitFormationGlides.set(rec.uid, {
             fromX: rec.fromX,
@@ -6892,7 +6988,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           }
         }
         if (res.moved && res.moved.length > 0) {
-          const dur = settingsRef.current.reducedMotion || isSoftwareGl ? 0.01 : 0.26;
+          const dur = settingsRef.current.reducedMotion || softwareGl ? 0.01 : 0.26;
           for (const rec of res.moved) {
             unitFormationGlides.set(rec.uid, {
               fromX: rec.fromX,
@@ -8600,6 +8696,39 @@ export const PlayView: React.FC<PlayViewProps> = ({
         </div>
       )}
 
+      {/* Live 3D Character Meshes anchored directly over detected Card ArUco Markers (IDs 0..29) */}
+      {isPhygital && cameraActive && (!arucoZoneActive || isArPrepViewport) && (
+        <div
+          aria-hidden="true"
+          data-testid="aruco-card-mesh-overlay-layer"
+          className="fixed inset-0 z-[15] pointer-events-none"
+        >
+          <ArucoCardMeshOverlay
+            videoRef={phygitalVideoRef}
+            fit="contain"
+            markersRef={detectedCardArucoMarkersRef}
+            cardPool={initialPhygitalDeckCards}
+            phygitalHand={arucoZoneActive ? battleHud.phygitalHand : undefined}
+            stagedScanPickups={arucoZoneActive ? battleHud.stagedScanPickups : undefined}
+            activeScanPickup={arucoZoneActive ? battleHud.activeScanPickup : undefined}
+            placedSlotCards={
+              arucoZoneActive
+                ? [
+                    ...battleHud.dropZoneSlots,
+                    ...battleHud.makerSlots,
+                    ...battleHud.toolFoodSlots,
+                  ]
+                    .filter((s): s is CardDropZoneSlot & { unitId: BattleCardId } => Boolean(s.unitId))
+                    .map((s) => ({ code: s.cardCode, cardId: s.unitId }))
+                : undefined
+            }
+            hidePlacedInSlot={isArPrepViewport && arucoZoneActive}
+            reducedMotion={settings.reducedMotion}
+            qualityPreset={settings.qualityPreset}
+          />
+        </div>
+      )}
+
       {/* Game Stage Container: Fullscreen Digital Battle Arena in Digital Mode & Phygital Battle, Matrix3D-warped Slot Area inside Calibrated Board during AR Prep */}
       <div
         data-testid="aruco-screen-zone"
@@ -8741,6 +8870,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
               inspectingCharacter={inspectingCharacter}
               shopOpen={shopOpen}
               settings={settings}
+              portraitUrls={portraitUrlsRef.current}
               armedMythicSkill={armedMythicSkill}
               onFinishPlayerPrep={() => finishPlayerPrepRef.current?.()}
               onTogglePause={() => setBattlePaused((p) => !p)}
@@ -8849,6 +8979,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
               shopOpen={shopOpen}
               phygitalOverlay
               settings={settings}
+              portraitUrls={portraitUrlsRef.current}
               armedMythicSkill={armedMythicSkill}
               onFinishPlayerPrep={() => finishPlayerPrepRef.current?.()}
               onTogglePause={() => setBattlePaused((p) => !p)}

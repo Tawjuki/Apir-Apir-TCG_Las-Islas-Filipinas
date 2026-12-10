@@ -106,6 +106,9 @@ export function createMythicHeroMayari(
     emissiveBaseIntensity: 1.3,
     emissivePulseAmp: 0.2,
     emissivePulseSpeed: 2.5,
+    locomotionMode: 'glide',
+    attackStyle: 'scepterBeam',
+    beatPeaks: [0.44],
     basePose: {
       rightArmRotX: -0.06,
       leftArmRotX: -0.22,
@@ -921,16 +924,20 @@ export function createMythicHeroMayari(
       const plumePreset = SECONDARY_SPRING_PRESETS.lightPlume;
 
       return {
-        onAnimate: (dt, elapsed) => {
-          haloGroup.rotation.z = -elapsed * 0.35;
-          innerHaloRing.rotation.z = elapsed * 0.72;
+        onAnimate: (dt, elapsed, motion) => {
+          const strikeBoost = motion?.attackStrike ?? 0;
+          const defeatDrop = motion?.defeatDrop ?? 0;
+          const windBack = motion?.windBackBoost ?? 0;
+
+          haloGroup.rotation.z = -elapsed * 0.35 * (1 - defeatDrop * 0.75);
+          innerHaloRing.rotation.z = elapsed * (0.72 + strikeBoost * 1.4) * (1 - defeatDrop * 0.75);
 
           moonOrb.position.y = (7.4 + Math.sin(elapsed * 2.8) * 0.7) * U + orbOff[1];
           moonCore.rotation.y = elapsed * 0.75;
-          const corePulse = 1 + Math.sin(elapsed * 2.6) * 0.045;
+          const corePulse = (1 + Math.sin(elapsed * 2.6) * 0.045 + strikeBoost * 0.2) * (1 - defeatDrop * 0.35);
           moonCore.scale.setScalar(corePulse);
 
-          moonRing.rotation.y = -elapsed * 1.45;
+          moonRing.rotation.y = -elapsed * (1.45 + strikeBoost * 2.0);
           moonRing.rotation.z = 0.22 + Math.sin(elapsed * 1.6) * 0.18;
           moonRing.rotation.x = 0.28 + Math.cos(elapsed * 1.25) * 0.14;
 
@@ -944,7 +951,7 @@ export function createMythicHeroMayari(
               Math.sin(ang) * rad
             );
             st.node.rotation.y = -ang;
-            st.node.scale.setScalar(0.8 + Math.sin(elapsed * 4.2 + i) * 0.25);
+            st.node.scale.setScalar((0.8 + Math.sin(elapsed * 4.2 + i) * 0.25 + strikeBoost * 0.3) * (1 - defeatDrop * 0.65));
           }
 
           sampleSettlementWind(podiumCenter.x, podiumCenter.z, elapsed, 1.3, windSample);
@@ -952,12 +959,12 @@ export function createMythicHeroMayari(
           stepCoupledCloth2Segment(
             capeCloth,
             dt,
-            0.045 + Math.max(0, tiltSample.x),
+            0.045 + windBack * 1.25 + Math.max(0, tiltSample.x),
             tiltSample.z,
             0,
             0,
             windSample.windZ * 0.85,
-            Math.max(0, windSample.windX * 0.72),
+            Math.max(0, windSample.windX * 0.72) + windBack * 1.75,
             elapsed,
             1.3,
             clothPreset,
@@ -969,7 +976,7 @@ export function createMythicHeroMayari(
           stepSpring2D(
             drapeLeftSpring,
             dt,
-            0.03 + windSample.windX * 0.09 * clothPreset.windScale,
+            0.03 + windBack * 0.9 + windSample.windX * 0.09 * clothPreset.windScale,
             tiltSample.z + windSample.windZ * 0.08 * clothPreset.windScale + Math.sin(elapsed * 2.1) * 0.03,
             0,
             0,
@@ -978,7 +985,7 @@ export function createMythicHeroMayari(
           stepSpring2D(
             drapeRightSpring,
             dt,
-            0.03 + windSample.windX * 0.09 * clothPreset.windScale,
+            0.03 + windBack * 0.9 + windSample.windX * 0.09 * clothPreset.windScale,
             tiltSample.z + windSample.windZ * 0.08 * clothPreset.windScale - Math.sin(elapsed * 2.1 + 0.5) * 0.03,
             0,
             0,
@@ -991,7 +998,7 @@ export function createMythicHeroMayari(
           stepSpring2D(
             sashLeftSpring,
             dt,
-            tiltSample.x + windSample.windX * 0.08,
+            tiltSample.x + windSample.windX * 0.08 + windBack * 0.5,
             tiltSample.z + windSample.windZ * 0.07,
             0,
             0,
@@ -1000,7 +1007,7 @@ export function createMythicHeroMayari(
           stepSpring2D(
             sashRightSpring,
             dt,
-            tiltSample.x + windSample.windX * 0.08,
+            tiltSample.x + windSample.windX * 0.08 + windBack * 0.5,
             tiltSample.z + windSample.windZ * 0.07,
             0,
             0,

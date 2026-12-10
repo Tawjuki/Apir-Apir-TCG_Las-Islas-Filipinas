@@ -91,7 +91,8 @@ export interface CardDropZone3DHandle {
   setIslandThemes?: (islands: readonly DropZoneIslandTheme[]) => void;
   syncSlots: (
     slots: readonly CardDropZoneSlot[],
-    portraitUrls?: Partial<Record<BattleCardId, string>>
+    portraitUrls?: Partial<Record<BattleCardId, string>>,
+    options?: { keepDeployedActive?: boolean }
   ) => void;
   setHighlightState: (opts: {
     acceptingCardDrop: boolean;
@@ -302,6 +303,7 @@ export function createCardDropZone3D(
     renderedCost: number;
     renderedDeployed: boolean;
     renderedPortraitUrl: string | null;
+    renderedCardCode: string | null;
     hoverMix: number;
   }
 
@@ -474,6 +476,7 @@ export function createCardDropZone3D(
       renderedCost: 0,
       renderedDeployed: false,
       renderedPortraitUrl: null,
+      renderedCardCode: null,
       hoverMix: 0,
     };
     slotNodes.push(node);
@@ -538,7 +541,8 @@ export function createCardDropZone3D(
 
   const portraitImgCache = new Map<string, HTMLImageElement>();
 
-  const syncSlots: CardDropZone3DHandle['syncSlots'] = (slots, portraitUrls) => {
+  const syncSlots: CardDropZone3DHandle['syncSlots'] = (slots, portraitUrls, options) => {
+    const keepDeployedActive = options?.keepDeployedActive ?? false;
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i];
       const node = slotNodeMap.get(slotKey(slot.sectionIndex, slot.slotIndex));
@@ -550,11 +554,13 @@ export function createCardDropZone3D(
         node.renderedCost = 0;
         node.renderedDeployed = false;
         node.renderedPortraitUrl = null;
+        node.renderedCardCode = null;
         continue;
       }
 
       node.cardGroup.visible = true;
-      const isDeployed = Boolean(slot.deployed || !slot.uid);
+      const isDeployed = keepDeployedActive ? false : Boolean(slot.deployed || !slot.uid);
+      const cardCode = slot.cardCode ?? null;
       const portraitUrl = portraitUrls?.[slot.unitId] ?? null;
       let portraitImg: HTMLImageElement | null = null;
       if (portraitUrl && typeof Image !== 'undefined') {
@@ -570,6 +576,7 @@ export function createCardDropZone3D(
                 costOverride: slot.costPaid || undefined,
                 deployed: node.renderedDeployed,
                 showClassBadge: true,
+                cardCode: node.renderedCardCode ?? undefined,
               });
               node.cardTex.needsUpdate = true;
             }
@@ -582,7 +589,8 @@ export function createCardDropZone3D(
         node.renderedUnitId !== slot.unitId ||
         node.renderedCost !== slot.costPaid ||
         node.renderedDeployed !== isDeployed ||
-        node.renderedPortraitUrl !== portraitUrl;
+        node.renderedPortraitUrl !== portraitUrl ||
+        node.renderedCardCode !== cardCode;
 
       if (needsRepaint) {
         const classKey = getBattleCardClassKey(slot.unitId);
@@ -595,12 +603,14 @@ export function createCardDropZone3D(
           costOverride: slot.costPaid || undefined,
           deployed: isDeployed,
           showClassBadge: true,
+          cardCode: cardCode ?? undefined,
         });
         node.cardTex.needsUpdate = true;
         node.renderedUnitId = slot.unitId;
         node.renderedCost = slot.costPaid;
         node.renderedDeployed = isDeployed;
         node.renderedPortraitUrl = portraitUrl;
+        node.renderedCardCode = cardCode;
       }
     }
   };

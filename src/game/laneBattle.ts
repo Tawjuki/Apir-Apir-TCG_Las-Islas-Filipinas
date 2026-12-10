@@ -386,6 +386,17 @@ export interface DeployedMythicHudState {
   canActivate: boolean;
 }
 
+export interface BattleUnitHudProfile {
+  uid: string;
+  unitId: PlayableUnitId;
+  name: string;
+  faction: UnitFaction;
+  hp: number;
+  maxHp: number;
+  shieldHp: number;
+  isMythic: boolean;
+}
+
 export interface PhygitalHandSlot {
   code: string;
   cardId: BattleCardId;
@@ -449,6 +460,7 @@ export interface LaneBattleHudSnapshot {
   westIslands: readonly PlayerIslandSummary[];
   mythicalReserve: readonly MythicHeroId[];
   deployedMythics: readonly DeployedMythicHudState[];
+  battleUnitProfiles: readonly BattleUnitHudProfile[];
   phygitalHand: readonly (PhygitalHandSlot | null)[];
   phygitalDrawCount: number;
   phygitalDiscardCount: number;
@@ -4663,6 +4675,32 @@ export function getLaneBattleHudSnapshot(state: LaneBattleState): LaneBattleHudS
       };
     });
 
+  const battleUnitProfiles: BattleUnitHudProfile[] = state.units
+    .filter((u) => !u.combat.isMiniature)
+    .sort((a, b) => {
+      if (a.faction !== b.faction) {
+        return a.faction === 'allies' ? -1 : 1;
+      }
+      const aMythic = isMythicHeroId(a.unitId) ? 0 : 1;
+      const bMythic = isMythicHeroId(b.unitId) ? 0 : 1;
+      if (aMythic !== bMythic) return aMythic - bMythic;
+      return a.uid.localeCompare(b.uid);
+    })
+    .slice(0, 12)
+    .map((u) => {
+      const meta = getPlayableUnitMeta(u.unitId);
+      return {
+        uid: u.uid,
+        unitId: u.unitId,
+        name: meta.name,
+        faction: u.faction,
+        hp: Math.max(0, Math.round(u.hp)),
+        maxHp: Math.max(1, Math.round(u.maxHp)),
+        shieldHp: Math.max(0, Math.round(u.combat.statuses.shieldHp)),
+        isMythic: meta.isMythic,
+      };
+    });
+
   return {
     playMode: state.playMode,
     pearls: Math.floor(state.pearls),
@@ -4714,6 +4752,7 @@ export function getLaneBattleHudSnapshot(state: LaneBattleState): LaneBattleHudS
     westIslands,
     mythicalReserve: [...state.mythicalReserve],
     deployedMythics,
+    battleUnitProfiles,
     phygitalHand: state.phygitalHand.map((slot) => (slot ? { ...slot } : null)),
     phygitalDrawCount: state.phygitalDrawPile.length,
     phygitalDiscardCount: state.phygitalDiscardPile.length,

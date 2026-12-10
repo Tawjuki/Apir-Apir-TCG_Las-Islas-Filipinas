@@ -98,6 +98,71 @@
   box-shadow: 0 0 0 3px rgba(246, 186, 73, 0.35);
 }
 
+/* Compact non-stretching storybook overlay shell */
+.storybook-overlay-backdrop {
+  background-color: rgba(56, 33, 21, 0.34);
+  backdrop-filter: blur(8px);
+}
+
+.storybook-overlay-panel {
+  background-color: #fff9ec;
+  border: 3px solid #8a4e24;
+  border-radius: 24px;
+  box-shadow:
+    0 8px 0 rgba(122, 68, 30, 0.24),
+    0 22px 52px rgba(32, 16, 8, 0.36);
+}
+
+.storybook-overlay-header {
+  background: linear-gradient(180deg, #fbd17b 0%, #f5ba56 100%);
+  border-bottom: 3px solid #8a4e24;
+}
+
+.storybook-lined-paper {
+  background-color: #fff9ec;
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0px,
+    transparent 27px,
+    rgba(202, 160, 110, 0.2) 27px,
+    rgba(202, 160, 110, 0.2) 28px
+  );
+}
+
+.storybook-section {
+  background-color: rgba(255, 253, 246, 0.94);
+  border: 2px solid #d4a87a;
+  border-radius: 16px;
+}
+
+.storybook-btn-back {
+  background: linear-gradient(180deg, #e5c49f 0%, #c99c6e 100%);
+  border: 2px solid #7c4823;
+  color: #2e180b;
+  box-shadow: 0 2px 0 #7c4823;
+}
+
+.storybook-btn-back:hover:not(:disabled) {
+  background: linear-gradient(180deg, #eed0ae 0%, #d3a87b 100%);
+}
+
+.storybook-btn-back:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #7c4823;
+}
+
+.hud-rect-banner {
+  background-color: #c88547;
+  border: 2.5px solid #593014;
+  box-shadow: 0 3px 0 rgba(56, 33, 21, 0.36);
+}
+
+.hud-circle-badge {
+  background: radial-gradient(circle at 35% 30%, #ffd586 0%, #ef9847 68%, #c96828 100%);
+  border: 2px solid #6b3614;
+  box-shadow: 0 3px 0 rgba(56, 33, 21, 0.35);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

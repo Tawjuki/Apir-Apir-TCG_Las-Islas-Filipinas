@@ -93,6 +93,9 @@ export function createMythicHeroSidapa(
     emissiveBaseIntensity: 1.38,
     emissivePulseAmp: 0.24,
     emissivePulseSpeed: 2.9,
+    locomotionMode: 'stride',
+    attackStyle: 'staffCast',
+    beatPeaks: [0.46],
     basePose: {
       rightArmRotZ: -0.04,
     },
@@ -615,7 +618,11 @@ export function createMythicHeroSidapa(
       let hasPrevHand = false;
 
       return {
-        onAnimate: (dt, elapsed) => {
+        onAnimate: (dt, elapsed, motion) => {
+          const strikeBoost = motion?.attackStrike ?? 0;
+          const defeatDrop = motion?.defeatDrop ?? 0;
+          const windBack = motion?.windBackBoost ?? 0;
+
           sampleSettlementWind(podiumCenter.x, podiumCenter.z, elapsed, 2.1, windSample);
 
           leftHandPivot.updateWorldMatrix(true, false);
@@ -654,8 +661,13 @@ export function createMythicHeroSidapa(
             lanternSpring.yaw
           );
 
-          const flamePulse = 0.92 + Math.sin(elapsed * 6.8) * 0.12 + Math.cos(elapsed * 10.4) * 0.05;
-          lanternFlame.scale.set(0.96 + Math.sin(elapsed * 5.1) * 0.08, flamePulse, 0.96 + Math.cos(elapsed * 5.7) * 0.08);
+          const flameScaleMul = (1 + strikeBoost * 0.25) * (1 - defeatDrop * 0.55);
+          const flamePulse = (0.92 + Math.sin(elapsed * 6.8) * 0.12 + Math.cos(elapsed * 10.4) * 0.05) * flameScaleMul;
+          lanternFlame.scale.set(
+            (0.96 + Math.sin(elapsed * 5.1) * 0.08) * flameScaleMul,
+            flamePulse,
+            (0.96 + Math.cos(elapsed * 5.7) * 0.08) * flameScaleMul
+          );
           lanternFlame.rotation.y = elapsed * 2.1;
           lanternFlame.position.y = (-12.0 + Math.sin(elapsed * 4.4) * 0.45) * U;
 
@@ -667,7 +679,7 @@ export function createMythicHeroSidapa(
               (-12.0 + Math.sin(elapsed * 2.8 + i * 2.0) * 2.6) * U,
               Math.sin(ang) * 5.6 * U
             );
-            w.node.scale.setScalar(0.75 + Math.sin(elapsed * 4.0 + i) * 0.25);
+            w.node.scale.setScalar((0.75 + Math.sin(elapsed * 4.0 + i) * 0.25) * (1 - defeatDrop * 0.6));
           }
 
           for (let i = 0; i < staffWisps.length; i++) {
@@ -678,19 +690,19 @@ export function createMythicHeroSidapa(
               Math.sin(elapsed * 2.4 + i * 1.7) * 2.2 * U,
               Math.sin(ang) * 4.3 * U
             );
-            w.node.scale.setScalar(0.72 + Math.sin(elapsed * 3.8 + i) * 0.26);
+            w.node.scale.setScalar((0.72 + Math.sin(elapsed * 3.8 + i) * 0.26 + strikeBoost * 0.3) * (1 - defeatDrop * 0.6));
           }
 
           sampleParentTiltForHinge(torsoChain, clothPreset.gravityWeight, tiltSample);
           stepCoupledCloth2Segment(
             capeCloth,
             dt,
-            0.05 + Math.max(0, tiltSample.x),
+            0.05 + windBack + Math.max(0, tiltSample.x),
             tiltSample.z,
             0,
             0,
             windSample.windZ * 0.78,
-            Math.max(0, windSample.windX * 0.68),
+            Math.max(0, windSample.windX * 0.68) + windBack * 1.35,
             elapsed,
             2.1,
             clothPreset,
@@ -703,7 +715,7 @@ export function createMythicHeroSidapa(
           stepSpring2D(
             tassetLeftSpring,
             dt,
-            tiltSample.x + windSample.windX * 0.08,
+            tiltSample.x + windSample.windX * 0.08 + windBack * 0.35,
             tiltSample.z + windSample.windZ * 0.06,
             0,
             0,
@@ -712,7 +724,7 @@ export function createMythicHeroSidapa(
           stepSpring2D(
             tassetRightSpring,
             dt,
-            tiltSample.x + windSample.windX * 0.08,
+            tiltSample.x + windSample.windX * 0.08 + windBack * 0.35,
             tiltSample.z - windSample.windZ * 0.06,
             0,
             0,

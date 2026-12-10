@@ -8,6 +8,7 @@ import {
   NORMAL_UNIT_HEIGHT,
   createMythicHero,
   createMythicHeroBakunawa,
+  createMythicUnitVisualAdapter,
   getMythicHeroDefinition,
   type MythicHeroId,
 } from './mythicHeroes';
@@ -717,3 +718,163 @@ test('mythic hero signature props (fireballs, orbs, lanterns, plumes, sparkles) 
     }
   }
 });
+
+test('all 10 mythic heroes perform anatomically sound walk, attack, and defeat animations via adapter', () => {
+  const getVisibleBoundsY = (root: THREE.Object3D, skip: THREE.Object3D) => {
+    root.updateMatrixWorld(true);
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const v = new THREE.Vector3();
+    let hasNan = false;
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.visible || obj === skip) return;
+      if (obj.geometry.type === 'CircleGeometry') return;
+      const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      if (mat && !mat.visible) return;
+      const pos = obj.geometry.getAttribute('position');
+      if (!pos) return;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld);
+        if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) {
+          hasNan = true;
+        }
+        if (v.y < minY) minY = v.y;
+        if (v.y > maxY) maxY = v.y;
+      }
+    });
+    return { minY, maxY, hasNan };
+  };
+
+  const captureWorldSig = (root: THREE.Object3D, skip: THREE.Object3D): number[] => {
+    root.updateMatrixWorld(true);
+    const sig: number[] = [];
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.visible && o !== skip && o.geometry.type !== 'CircleGeometry') {
+        sig.push(o.matrixWorld.elements[12], o.matrixWorld.elements[13], o.matrixWorld.elements[14], o.matrixWorld.elements[0], o.matrixWorld.elements[5]);
+      }
+    });
+    return sig;
+  };
+
+  const maxDiff = (a: number[], b: number[]): number => {
+    let m = 0;
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+      const d = Math.abs(a[i] - b[i]);
+      if (d > m) m = d;
+    }
+    return m;
+  };
+
+  const flyingWalkIds = new Set<MythicHeroId>(['bakunawa', 'minokawa', 'sarimanok', 'mayari']);
+  const groundedBeastIds = new Set<MythicHeroId>(['arimaonga', 'bacobaco']);
+  const humanoidIds = new Set<MythicHeroId>(['apolaki', 'sidapa', 'lalahon', 'mayari', 'lakapati']);
+
+  for (const id of ALL_MYTHIC_HERO_IDS) {
+    const adapter = createMythicUnitVisualAdapter(id, {
+      faction: 'allies',
+      heading: 0,
+      castShadow: false,
+    });
+    try {
+      // Expected structural rigArchetype
+      if (flyingWalkIds.has(id)) {
+        assert.equal(adapter.rigArchetype, 'hover', `${id}: expected hover rigArchetype`);
+      } else if (groundedBeastIds.has(id)) {
+        assert.equal(adapter.rigArchetype, 'beast', `${id}: expected beast rigArchetype`);
+      } else {
+        assert.equal(adapter.rigArchetype, 'biped', `${id}: expected biped rigArchetype`);
+      }
+
+      // Sample idle
+      adapter.update(0.05, 0.5, 'idle');
+      const idleBounds = getVisibleBoundsY(adapter.group, adapter.hitMesh);
+      assert.equal(idleBounds.hasNan, false, `${id}: NaN in idle pose`);
+      assert.ok(idleBounds.minY >= -0.02, `${id}: idle minY sunk (${idleBounds.minY.toFixed(4)})`);
+      const idleSig = captureWorldSig(adapter.group, adapter.hitMesh);
+
+      // Step into walk cleanly (simulate real elapsed time progression so damped blends settle)
+      let walkMinYAtMid = 0;
+      let t = 0.5;
+      for (let step = 0; step < 30; step++) {
+        t += 0.04;
+        adapter.update(0.04, t, 'walk');
+        const wb = getVisibleBoundsY(adapter.group, adapter.hitMesh);
+        assert.equal(wb.hasNan, false, `${id}: NaN during walk step ${step}`);
+        assert.ok(wb.minY >= -0.02, `${id}: walk step ${step} sunk below ground (${wb.minY.toFixed(4)})`);
+        if (step === 29) {
+          walkMinYAtMid = wb.minY;
+        }
+
+        if (humanoidIds.has(id)) {
+          const bones = new Map<string, THREE.Object3D>();
+          adapter.group.traverse((o) => {
+            if (o.name) bones.set(o.name, o);
+          });
+          const lk = bones.get('leftKneePivot')!;
+          const rk = bones.get('rightKneePivot')!;
+          const le = bones.get('leftElbowPivot')!;
+          const re = bones.get('rightElbowPivot')!;
+          assert.ok(lk.rotation.x >= -0.02, `${id}: left knee hyperextended (${lk.rotation.x.toFixed(3)})`);
+          assert.ok(rk.rotation.x >= -0.02, `${id}: right knee hyperextended (${rk.rotation.x.toFixed(3)})`);
+          assert.ok(le.rotation.x <= 0.05, `${id}: left elbow bent backward (${le.rotation.x.toFixed(3)})`);
+          assert.ok(re.rotation.x <= 0.05, `${id}: right elbow bent backward (${re.rotation.x.toFixed(3)})`);
+
+          if (id === 'lakapati') {
+            const ll = bones.get('leftLegPivot')!;
+            const rl = bones.get('rightLegPivot')!;
+            assert.ok(Math.abs(ll.rotation.x) <= 0.18, `lakapati stride too wide for malong (${ll.rotation.x.toFixed(3)})`);
+            assert.ok(Math.abs(rl.rotation.x) <= 0.18, `lakapati stride too wide for malong (${rl.rotation.x.toFixed(3)})`);
+          }
+        }
+      }
+
+      const walkSig = captureWorldSig(adapter.group, adapter.hitMesh);
+      assert.ok(maxDiff(idleSig, walkSig) > 0.05, `${id}: walk animation should differ visibly from idle`);
+
+      if (flyingWalkIds.has(id)) {
+        assert.ok(
+          walkMinYAtMid - idleBounds.minY >= 0.85,
+          `${id}: flying/levitating walk must lift body clearly off ground (delta ${(walkMinYAtMid - idleBounds.minY).toFixed(3)} < 0.85)`
+        );
+      }
+      if (groundedBeastIds.has(id)) {
+        assert.ok(
+          walkMinYAtMid < 0.75,
+          `${id}: grounded quadruped walk must stay near ground (minY ${walkMinYAtMid.toFixed(3)})`
+        );
+      }
+
+      // Sample attack state through full strike envelope
+      for (let step = 0; step < 24; step++) {
+        t += 0.04;
+        adapter.update(0.04, t, 'attack');
+        const ab = getVisibleBoundsY(adapter.group, adapter.hitMesh);
+        assert.equal(ab.hasNan, false, `${id}: NaN during attack step ${step}`);
+        assert.ok(ab.minY >= -0.02, `${id}: attack step ${step} sunk below ground (${ab.minY.toFixed(4)})`);
+      }
+      const attackSig = captureWorldSig(adapter.group, adapter.hitMesh);
+      assert.ok(maxDiff(idleSig, attackSig) > 0.05, `${id}: attack pose should differ visibly from idle`);
+
+      // Sample defeat state through collapse
+      for (let step = 0; step < 30; step++) {
+        t += 0.05;
+        adapter.update(0.05, t, 'defeat');
+        const db = getVisibleBoundsY(adapter.group, adapter.hitMesh);
+        assert.equal(db.hasNan, false, `${id}: NaN during defeat step ${step}`);
+        assert.ok(db.minY >= -0.02, `${id}: defeat step ${step} sunk below ground (${db.minY.toFixed(4)})`);
+      }
+      const defeatSig = captureWorldSig(adapter.group, adapter.hitMesh);
+      assert.ok(maxDiff(idleSig, defeatSig) > 0.05, `${id}: defeat pose should differ visibly from idle`);
+
+      // Pool reset clears transform & returns cleanly to upright idle
+      adapter.resetForPool?.({ faction: 'allies', heading: 0, position: { x: 0, y: 0, z: 0 } });
+      adapter.update(0.04, 0.2, 'idle');
+      const resetBounds = getVisibleBoundsY(adapter.group, adapter.hitMesh);
+      assert.ok(resetBounds.minY >= -0.02 && resetBounds.minY < 0.65, `${id}: resetForPool minY unexpected (${resetBounds.minY.toFixed(3)})`);
+    } finally {
+      adapter.dispose();
+    }
+  }
+});
+

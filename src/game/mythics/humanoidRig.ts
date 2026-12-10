@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   createMythicScaffold,
+  evalBeatStrikeEnvelope,
+  type MythicAnimationState,
   type MythicAttachedSlotResult,
   type MythicBuilderConfig,
   type MythicFinish,
@@ -650,7 +652,7 @@ export interface HumanoidMythicRigSetup {
   };
   buildLeftArm: () => ArticulatedArmSegments;
   buildRightArm: () => ArticulatedArmSegments;
-  /** Optional extra mounted props with per-frame idle animation hook */
+  /** Optional extra mounted props with per-frame animation hook */
   attachExtras?: (ctx: {
     U: number;
     bodyPivot: THREE.Group;
@@ -677,8 +679,22 @@ export interface HumanoidMythicRigSetup {
     ) => MythicAttachedSlotResult;
     relOffset: typeof relOffset;
   }) => {
-    onAnimate?: (dt: number, elapsed: number) => void;
+    onAnimate?: (
+      dt: number,
+      elapsed: number,
+      motion?: {
+        animState: MythicAnimationState;
+        walkBlend: number;
+        attackBlend: number;
+        attackStrike: number;
+        defeatDrop: number;
+        windBackBoost: number;
+      }
+    ) => void;
   };
+  locomotionMode?: 'march' | 'stride' | 'glide' | 'malong';
+  attackStyle?: 'spearThrust' | 'staffCast' | 'emberHurl' | 'scepterBeam' | 'sheafCast';
+  beatPeaks?: readonly number[];
   /** Base idle joint overrides */
   basePose?: {
     leftArmRotX?: number;
@@ -1109,54 +1125,316 @@ export function buildHumanoidMythicHero(setup: HumanoidMythicRigSetup): MythicHe
   extras?.onAnimate?.(0, 0);
   bodyPivot.position.y = computeBodyFloorClampY(baseBodyY);
 
-  const applyIdlePose = (dt: number, elapsed: number) => {
+  const locomotionMode = setup.locomotionMode ?? 'stride';
+  const attackStyle = setup.attackStyle ?? 'staffCast';
+  const beatPeaks = setup.beatPeaks ?? [0.46];
+  const baseShadowR = setup.config.shadowRadius ?? 5.0;
+  const attackEnv = { anticipation: 0, strike: 0, recoil: 0, progress: 0, beatIndex: 0 };
+  const motionInfo = {
+    animState: 'idle' as MythicAnimationState,
+    walkBlend: 0,
+    attackBlend: 0,
+    attackStrike: 0,
+    defeatDrop: 0,
+    windBackBoost: 0,
+  };
+  let walkBlend = 0;
+  let attackBlend = 0;
+  let defeatBlend = 0;
+
+  const applyAnimatedPose = (
+    dt: number,
+    elapsed: number,
+    animState: MythicAnimationState,
+    animElapsed: number
+  ) => {
     const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
+    const damp = (cur: number, tgt: number, rate: number) =>
+      safeDt <= 0 ? tgt : cur + (tgt - cur) * (1 - Math.exp(-rate * safeDt));
+
+    walkBlend = damp(walkBlend, animState === 'walk' ? 1 : 0, 10.5);
+    attackBlend = damp(attackBlend, animState === 'attack' ? 1 : 0, 15.0);
+    defeatBlend = damp(defeatBlend, animState === 'defeat' ? 1 : 0, 8.0);
+    const defeatDrop =
+      animState === 'defeat' ? Math.min(1, animElapsed / 0.52) * defeatBlend : defeatBlend;
+
     resetAllJoints();
 
     const breath = Math.sin(elapsed * 2.0);
     const breathLag = Math.sin(elapsed * 2.0 - 0.55);
     const neckLag = Math.sin(elapsed * 2.0 - 0.95);
     const sway = Math.sin(elapsed * 1.15);
+    const idleScale = Math.max(0, 1 - defeatDrop * 0.9);
 
-    hipPivot.rotation.y = sway * 0.025;
-    hipPivot.rotation.z = Math.cos(elapsed * 1.15) * 0.014;
+    let desiredBodyY = baseBodyY;
+    let bodyRotZ = 0;
+    let hipRotX = 0;
+    let hipRotY = sway * 0.025 * idleScale;
+    let hipRotZ = Math.cos(elapsed * 1.15) * 0.014 * idleScale;
+    let waistYOffset = breath * 0.35 * idleScale;
+    let waistRotX = breath * 0.025 * idleScale;
+    let waistRotY = -sway * 0.02 * idleScale;
+    let waistRotZ = 0;
+
+    let lShoulZ = breathLag * 0.02 * idleScale;
+    let rShoulZ = -breathLag * 0.02 * idleScale;
+    let lArmX = lArmBaseX + Math.cos(elapsed * 1.45) * 0.04 * idleScale;
+    let lArmY = lArmBaseY + Math.sin(elapsed * 1.2) * 0.035 * idleScale;
+    let lArmZ = lArmBaseZ;
+    let lElbX = lElbBaseX - breathLag * 0.04 * idleScale;
+    let rArmX = rArmBaseX + Math.sin(elapsed * 1.55) * 0.045 * idleScale;
+    let rArmY = rArmBaseY;
+    let rArmZ = rArmBaseZ;
+    let rElbX = rElbBaseX - breathLag * 0.04 * idleScale;
+    let lHandX = -breathLag * 0.03 * idleScale;
+    let rHandX = breathLag * 0.035 * idleScale;
+
+    let neckRotX = -breathLag * 0.022 * idleScale;
+    let neckRotY = Math.sin(elapsed * 0.85) * 0.03 * idleScale;
+    let headRotX = -neckLag * 0.02 * idleScale;
+    let headRotY = Math.sin(elapsed * 0.85) * 0.065 * idleScale;
+
+    let lLegX = lLegBaseX;
+    let lKneeX = lKneeBaseX;
+    let lFootX = lFootBaseX;
+    let rLegX = rLegBaseX;
+    let rKneeX = rKneeBaseX;
+    let rFootX = rFootBaseX;
+    let hoverShadowFactor = 1;
+    let windBackBoost = 0;
+
+    // 1. Locomotion layer ('walk')
+    if (walkBlend > 0.002) {
+      const w = walkBlend;
+      if (locomotionMode === 'glide') {
+        // Mayari: serene lunar levitation glide (elevated body, trailed gown legs, tilted scepter & flowing drapes)
+        const hoverWave = Math.sin(elapsed * 2.7);
+        desiredBodyY += (2.15 + hoverWave * 0.18) * w;
+        hoverShadowFactor = 1 - 0.36 * w;
+        hipRotX += 0.08 * w;
+        waistRotX += (0.09 + Math.cos(elapsed * 2.7) * 0.03) * w;
+        lLegX = lLegX * (1 - w) + (0.18 + Math.sin(elapsed * 2.2) * 0.05) * w;
+        lKneeX = lKneeX * (1 - w) + (0.28 + Math.sin(elapsed * 2.2) * 0.04) * w;
+        lFootX = lFootX * (1 - w) + 0.16 * w;
+        rLegX = rLegX * (1 - w) + (0.26 - Math.sin(elapsed * 2.2) * 0.05) * w;
+        rKneeX = rKneeX * (1 - w) + (0.36 - Math.sin(elapsed * 2.2) * 0.04) * w;
+        rFootX = rFootX * (1 - w) + 0.2 * w;
+        lArmX = lArmX * (1 - w) + (-0.28 + Math.sin(elapsed * 2.3) * 0.06) * w;
+        lElbX = lElbX * (1 - w) + (-0.36) * w;
+        rArmX = rArmX * (1 - w) + (-0.34 + Math.cos(elapsed * 2.3) * 0.05) * w;
+        rArmZ = rArmZ * (1 - w) - 0.1 * w;
+        rElbX = rElbX * (1 - w) + (-0.46) * w;
+        headRotX += (-0.12) * w;
+        windBackBoost += 0.24 * w;
+      } else if (locomotionMode === 'malong') {
+        // Lakapati: Malong-safe ceremonial short-stride shuffle (skirt stays unbroken!)
+        const gait = elapsed * 5.2;
+        const step = Math.sin(gait);
+        const oppStep = -step;
+        waistYOffset += Math.abs(Math.sin(gait)) * 0.35 * w;
+        hipRotY = hipRotY * (1 - w) + step * 0.085 * w;
+        hipRotZ = hipRotZ * (1 - w) + Math.cos(gait) * 0.032 * w;
+        waistRotX += 0.05 * w;
+        waistRotY = waistRotY * (1 - w) - step * 0.065 * w;
+        // Constrained leg swing (<= 0.14 rad) so feet never clip through closed malong
+        lLegX = lLegX * (1 - w) + step * 0.13 * w;
+        rLegX = rLegX * (1 - w) + oppStep * 0.13 * w;
+        lKneeX = lKneeX * (1 - w) + Math.max(0.05, Math.sin(gait + 0.7) * 0.18) * w;
+        rKneeX = rKneeX * (1 - w) + Math.max(0.05, Math.sin(gait + Math.PI + 0.7) * 0.18) * w;
+        lFootX = lFootX * (1 - w) - lLegX * 0.45 * w;
+        rFootX = rFootX * (1 - w) - rLegX * 0.45 * w;
+        // Left Banga fertility jar kept level & cradled; right Palay sheaf glides softly
+        lArmX = lArmX * (1 - w) + (-0.16 + Math.cos(gait) * 0.05) * w;
+        lElbX = lElbX * (1 - w) + (-0.24) * w;
+        rArmX = rArmX * (1 - w) + (-0.08 + step * 0.13) * w;
+        rElbX = rElbX * (1 - w) + (-0.2) * w;
+        windBackBoost += 0.1 * w;
+      } else {
+        // Exposed-leg warriors & deities: Apolaki ('march'), Sidapa & Lalahon ('stride')
+        const isMarch = locomotionMode === 'march';
+        const freq = isMarch ? 6.4 : 6.0;
+        const gait = elapsed * freq;
+        const stride = Math.sin(gait);
+        const legAmp = isMarch ? 0.44 : 0.38;
+        waistYOffset += Math.abs(Math.sin(gait)) * (isMarch ? 0.52 : 0.44) * w;
+        hipRotY = hipRotY * (1 - w) + stride * 0.12 * w;
+        hipRotZ = hipRotZ * (1 - w) + Math.cos(gait) * 0.045 * w;
+        waistRotX += (isMarch ? 0.11 : 0.09) * w;
+        waistRotY = waistRotY * (1 - w) - stride * 0.11 * w;
+
+        // Anatomically grounded leg swing: negative = swing thigh forward, knee bends strictly >= 0 back
+        lLegX = lLegX * (1 - w) + (-stride * legAmp) * w;
+        rLegX = rLegX * (1 - w) + (stride * legAmp) * w;
+        const lKneeBend = Math.max(0.04, 0.24 - Math.cos(gait) * 0.28 + Math.max(0, stride) * 0.26);
+        const rKneeBend = Math.max(0.04, 0.24 + Math.cos(gait) * 0.28 + Math.max(0, -stride) * 0.26);
+        lKneeX = lKneeX * (1 - w) + lKneeBend * w;
+        rKneeX = rKneeX * (1 - w) + rKneeBend * w;
+        lFootX = lFootX * (1 - w) + (stride * 0.15 - lKneeBend * 0.35) * w;
+        rFootX = rFootX * (1 - w) + (-stride * 0.15 - rKneeBend * 0.35) * w;
+
+        if (isMarch) {
+          // Apolaki: guard left Kalasag shield angled forward, swing Sun-Spear steadily on right
+          lArmX = lArmX * (1 - w) + (-0.28 + stride * 0.12) * w;
+          lArmY = lArmY * (1 - w) + (-0.18) * w;
+          lElbX = lElbX * (1 - w) + (-0.42) * w;
+          rArmX = rArmX * (1 - w) + (-0.14 - stride * 0.24) * w;
+          rElbX = rElbX * (1 - w) + (-0.34) * w;
+        } else {
+          // Sidapa / Lalahon: natural counter-arm cadence cradling lantern/staff or fireball/glaive
+          lArmX = lArmX * (1 - w) + (-0.18 + stride * 0.22) * w;
+          lElbX = lElbX * (1 - w) + (-0.32) * w;
+          rArmX = rArmX * (1 - w) + (-0.16 - stride * 0.24) * w;
+          rElbX = rElbX * (1 - w) + (-0.32) * w;
+        }
+        headRotX += (-0.07) * w;
+        windBackBoost += 0.18 * w;
+      }
+    }
+
+    // 2. Combat Attack layer ('attack')
+    attackEnv.strike = 0;
+    if (attackBlend > 0.002) {
+      evalBeatStrikeEnvelope(animElapsed, beatPeaks, 0.74, attackEnv);
+      const a = attackBlend;
+      const { anticipation, strike, recoil } = attackEnv;
+
+      if (attackStyle === 'spearThrust') {
+        // Apolaki: brace shield across torso, draw Sun-Spear far back, then drive straight thrust
+        waistRotY += (-0.28 * anticipation + 0.34 * strike - 0.08 * recoil) * a;
+        waistRotX += (-0.1 * anticipation + 0.2 * strike) * a;
+        lArmX += (-0.35 * anticipation - 0.24 * strike) * a;
+        lArmY += (-0.32 * anticipation - 0.18 * strike) * a;
+        lElbX += (-0.48 * anticipation - 0.2 * strike) * a;
+        rArmX += (0.52 * anticipation - 0.96 * strike + 0.16 * recoil) * a;
+        rElbX += (-0.75 * anticipation - 0.12 * strike) * a;
+        rHandX += (0.28 * strike) * a;
+        rLegX += (-0.24 * strike) * a;
+        rKneeX += (0.24 * strike) * a;
+      } else if (attackStyle === 'emberHurl') {
+        // Lalahon: hurl superheated magma fireball from RIGHT hand while bracing Obsidian Glaive left
+        waistRotY += (-0.3 * anticipation + 0.36 * strike - 0.08 * recoil) * a;
+        waistRotX += (-0.12 * anticipation + 0.18 * strike) * a;
+        lArmX += (-0.24 * anticipation + 0.12 * strike) * a;
+        lElbX += (-0.32) * a;
+        rArmX += (0.58 * anticipation - 1.04 * strike + 0.18 * recoil) * a;
+        rArmZ += (-0.34 * anticipation + 0.18 * strike) * a;
+        rElbX += (-0.82 * anticipation - 0.12 * strike) * a;
+        headRotY += (0.14 * anticipation - 0.14 * strike) * a;
+      } else if (attackStyle === 'scepterBeam') {
+        // Mayari: elevate serenely & sweep Silver Crescent Scepter forward projecting Moonbeam
+        desiredBodyY += (0.48 + 0.32 * strike) * a;
+        hoverShadowFactor = Math.min(hoverShadowFactor, 1 - 0.2 * a);
+        waistRotY += (-0.24 * anticipation + 0.28 * strike) * a;
+        waistRotX += (-0.08 * anticipation + 0.14 * strike) * a;
+        lArmX += (-0.3 * anticipation - 0.18 * strike) * a;
+        lElbX += (-0.36) * a;
+        rArmX += (0.36 * anticipation - 0.96 * strike) * a;
+        rArmZ += (-0.34 * anticipation + 0.2 * strike) * a;
+        rElbX += (-0.6 * anticipation - 0.12 * strike) * a;
+        windBackBoost += 0.2 * a;
+      } else if (attackStyle === 'sheafCast') {
+        // Lakapati: cradle Banga jar gently left while sweeping Palay harvest sheaf forward
+        waistRotY += (-0.2 * anticipation + 0.24 * strike) * a;
+        waistRotX += (-0.06 * anticipation + 0.12 * strike) * a;
+        lArmX += (-0.22) * a;
+        lElbX += (-0.35) * a;
+        rArmX += (0.34 * anticipation - 0.86 * strike) * a;
+        rArmZ += (-0.22 * anticipation + 0.14 * strike) * a;
+        rElbX += (-0.54 * anticipation - 0.16 * strike) * a;
+      } else {
+        // Sidapa ('staffCast'): hold Spirit Lantern forward-left, sweep Madja-as Staff overhead forward
+        waistRotY += (-0.24 * anticipation + 0.28 * strike) * a;
+        waistRotX += (-0.1 * anticipation + 0.16 * strike) * a;
+        lArmX += (-0.32) * a;
+        lElbX += (-0.42) * a;
+        rArmX += (0.44 * anticipation - 0.94 * strike) * a;
+        rArmZ += (-0.26 * anticipation + 0.1 * strike) * a;
+        rElbX += (-0.62 * anticipation - 0.14 * strike) * a;
+      }
+    }
+
+    // 3. Defeat Collapse layer ('defeat') - grounded kneel/slump clamped cleanly >= 0.016
+    if (defeatDrop > 0.002) {
+      const d = defeatDrop;
+      desiredBodyY -= (locomotionMode === 'malong' ? 1.55 : 2.85) * d;
+      bodyRotZ += 0.14 * d;
+      hipRotX += 0.28 * d;
+      waistRotX += 0.58 * d;
+      waistRotZ += 0.1 * d;
+      neckRotX += 0.3 * d;
+      headRotX += 0.46 * d;
+      lShoulZ -= 0.18 * d;
+      rShoulZ += 0.18 * d;
+      lArmX = lArmX * (1 - d) + 0.42 * d;
+      rArmX = rArmX * (1 - d) + 0.36 * d;
+      lElbX = lElbX * (1 - d) - 0.34 * d;
+      rElbX = rElbX * (1 - d) - 0.34 * d;
+
+      if (locomotionMode === 'malong') {
+        // Gentle bowed kneel within closed malong envelope
+        lLegX = lLegX * (1 - d) - 0.22 * d;
+        lKneeX = lKneeX * (1 - d) + 0.42 * d;
+        rLegX = rLegX * (1 - d) + 0.14 * d;
+        rKneeX = rKneeX * (1 - d) + 0.32 * d;
+      } else {
+        // Heroic one-knee drop collapse
+        lLegX = lLegX * (1 - d) - 1.05 * d;
+        lKneeX = lKneeX * (1 - d) + 1.85 * d;
+        rLegX = rLegX * (1 - d) + 0.48 * d;
+        rKneeX = rKneeX * (1 - d) + 1.55 * d;
+        lFootX = lFootX * (1 - d) - 0.45 * d;
+        rFootX = rFootX * (1 - d) + 0.38 * d;
+      }
+    }
+
+    bodyPivot.rotation.z = bodyRotZ;
+    hipPivot.rotation.set(hipRotX, hipRotY, hipRotZ);
     {
       const off = relOffset('waist', 'hip', U);
-      waistPivot.position.set(off[0], (44 - hipY + breath * 0.35) * U + off[1], off[2]);
+      waistPivot.position.set(off[0], (44 - hipY + waistYOffset) * U + off[1], off[2]);
     }
-    waistPivot.rotation.x = breath * 0.025;
-    waistPivot.rotation.y = -sway * 0.02;
+    waistPivot.rotation.set(waistRotX, waistRotY, waistRotZ);
 
-    leftShoulderPivot.rotation.z = breathLag * 0.02;
-    rightShoulderPivot.rotation.z = -breathLag * 0.02;
-    leftArmPivot.rotation.x = lArmBaseX + Math.cos(elapsed * 1.45) * 0.04;
-    leftArmPivot.rotation.y = lArmBaseY + Math.sin(elapsed * 1.2) * 0.035;
-    rightArmPivot.rotation.x = rArmBaseX + Math.sin(elapsed * 1.55) * 0.045;
-    leftElbowPivot.rotation.x = lElbBaseX - breathLag * 0.04;
-    rightElbowPivot.rotation.x = rElbBaseX - breathLag * 0.04;
-    leftHandPivot.rotation.x = -breathLag * 0.03;
-    rightHandPivot.rotation.x = breathLag * 0.035;
+    leftShoulderPivot.rotation.z = lShoulZ;
+    rightShoulderPivot.rotation.z = rShoulZ;
+    leftArmPivot.rotation.set(lArmX, lArmY, lArmZ);
+    rightArmPivot.rotation.set(rArmX, rArmY, rArmZ);
+    leftElbowPivot.rotation.x = lElbX;
+    rightElbowPivot.rotation.x = rElbX;
+    leftHandPivot.rotation.x = lHandX;
+    rightHandPivot.rotation.x = rHandX;
 
-    neckPivot.rotation.x = -breathLag * 0.022;
-    neckPivot.rotation.y = Math.sin(elapsed * 0.85) * 0.03;
-    headPivot.rotation.x = -neckLag * 0.02;
-    headPivot.rotation.y = Math.sin(elapsed * 0.85) * 0.065;
+    leftLegPivot.rotation.x = lLegX;
+    leftKneePivot.rotation.x = lKneeX;
+    leftFootPivot.rotation.x = lFootX;
+    rightLegPivot.rotation.x = rLegX;
+    rightKneePivot.rotation.x = rKneeX;
+    rightFootPivot.rotation.x = rFootX;
+
+    neckPivot.rotation.set(neckRotX, neckRotY, 0);
+    headPivot.rotation.set(headRotX, headRotY, 0);
 
     if (extras?.onAnimate) {
-      extras.onAnimate(safeDt, elapsed);
+      motionInfo.animState = animState;
+      motionInfo.walkBlend = walkBlend;
+      motionInfo.attackBlend = attackBlend;
+      motionInfo.attackStrike = attackEnv.strike * attackBlend;
+      motionInfo.defeatDrop = defeatDrop;
+      motionInfo.windBackBoost = windBackBoost;
+      extras.onAnimate(safeDt, elapsed, motionInfo);
     }
 
-    bodyPivot.position.y = computeBodyFloorClampY(baseBodyY);
-    shadowMesh.scale.set(
-      setup.config.shadowRadius ?? 5.0,
-      1,
-      setup.config.shadowRadius ?? 5.0
-    );
+    bodyPivot.position.y = computeBodyFloorClampY(desiredBodyY);
+    const sRad = baseShadowR * Math.max(0.58, hoverShadowFactor);
+    shadowMesh.scale.set(sRad, 1, sRad);
     materials.emissive.emissiveIntensity = Math.max(
       0.22,
-      setup.emissiveBaseIntensity + Math.sin(elapsed * setup.emissivePulseSpeed) * setup.emissivePulseAmp
+      (setup.emissiveBaseIntensity +
+        Math.sin(elapsed * setup.emissivePulseSpeed) * setup.emissivePulseAmp +
+        attackEnv.strike * attackBlend * 0.55) *
+        (1 - defeatDrop * 0.78)
     );
   };
 
-  return scaffold.finalize(eyesOpenGroup, eyesClosedGroup, applyIdlePose);
+  return scaffold.finalize(eyesOpenGroup, eyesClosedGroup, applyAnimatedPose);
 }

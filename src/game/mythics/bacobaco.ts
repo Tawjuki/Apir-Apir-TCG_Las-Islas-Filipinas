@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   createMythicScaffold,
+  evalBeatStrikeEnvelope,
   type MythicHeroVisual,
 } from './shared';
 import { VoxelSculptGrid, lerpHex } from './voxelGrid';
@@ -439,52 +440,125 @@ export function createMythicHeroBacobaco(
   const leatherPreset = SECONDARY_SPRING_PRESETS.mediumLeather;
   const clothPreset = SECONDARY_SPRING_PRESETS.flowingCloth;
   const plumePreset = SECONDARY_SPRING_PRESETS.lightPlume;
+  const attackEnv = { anticipation: 0, strike: 0, recoil: 0, progress: 0, beatIndex: 0 };
+  let walkBlend = 0;
+  let attackBlend = 0;
+  let defeatBlend = 0;
 
   return scaffold.finalize(
     eyesOpenGroup,
     eyesClosedGroup,
-    (dt, elapsed) => {
+    (dt, elapsed, animState, animElapsed) => {
+      const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
+      const damp = (cur: number, tgt: number, rate: number) =>
+        safeDt <= 0 ? tgt : cur + (tgt - cur) * (1 - Math.exp(-rate * safeDt));
+
+      walkBlend = damp(walkBlend, animState === 'walk' ? 1 : 0, 9.0);
+      attackBlend = damp(attackBlend, animState === 'attack' ? 1 : 0, 13.5);
+      defeatBlend = damp(defeatBlend, animState === 'defeat' ? 1 : 0, 7.5);
+      const defeatDrop = animState === 'defeat' ? Math.min(1, animElapsed / 0.52) * defeatBlend : defeatBlend;
+
+      rootBody.position.set(0, 0, 0);
+      rootBody.rotation.set(0, 0, 0);
       torsoPivot.position.set(0.017 * U, (10.5 + 0.023) * U, 0.013 * U);
       torsoPivot.rotation.set(0, 0, 0);
       headPivot.position.set(0.031 * U, (10.0 + 0.029) * U, (25.0 + 0.023) * U);
       headPivot.rotation.set(0, 0, 0);
 
-      const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
       const breath = Math.sin(elapsed * 1.45);
-      torsoPivot.position.y = (10.523 + breath * 0.45) * U;
+      const idleScale = Math.max(0, 1 - defeatDrop * 0.9);
+      let bodyRotX = 0;
+      let bodyRotY = 0;
+      let bodyRotZ = 0;
+      let bodyLiftY = 0;
+      let torsoY = (10.523 + breath * 0.45 * idleScale) * U;
+      let torsoZ = 0.013 * U;
+      let torsoRotX = 0;
+      let torsoRotZ = 0;
+      let headY = 10.029 * U;
+      let headZ = 25.023 * U;
+      let headPitch = breath * 0.04 * idleScale;
+      let headYaw = Math.sin(elapsed * 0.75) * 0.08 * idleScale;
+
+      // Walk = Grounded Heavy Quadrupedal Sea-Turtle Paddle Lumber (zero vertical hopping!)
+      if (walkBlend > 0.002) {
+        const w = walkBlend;
+        const waddle = elapsed * 4.6;
+        const padSin = Math.sin(waddle);
+        const padCos = Math.cos(waddle);
+        // Subtle lower-paddle yaw twist & mild lateral roll with automatic outer-claw ground clearance
+        bodyRotY += padCos * 0.095 * w;
+        bodyRotZ += padSin * 0.026 * w;
+        bodyRotX += Math.sin(waddle * 2) * 0.02 * w;
+        bodyLiftY += (Math.abs(bodyRotZ) * 26.0 + Math.abs(bodyRotX) * 25.0) * U * w;
+        // Massive volcanic shell sways heftily atop the paddles
+        torsoRotZ += padSin * 0.09 * w;
+        torsoRotX += (0.04 + Math.cos(waddle * 2) * 0.03) * w;
+        headZ += (1.8 + padCos * 0.9) * U * w;
+        headYaw += -padCos * 0.1 * w;
+      }
+
+      // Attack = Heave Basalt Shell Back, then Slam Forward-Down with Volcano Surge [0.54]
+      if (attackBlend > 0.002) {
+        evalBeatStrikeEnvelope(animElapsed, [0.54], 0.82, attackEnv);
+        const a = attackBlend;
+        const { anticipation, strike } = attackEnv;
+        torsoRotX += (-0.22 * anticipation + 0.28 * strike) * a;
+        torsoZ += (-1.5 * anticipation + 4.2 * strike) * U * a;
+        torsoY += (1.4 * anticipation - 1.2 * strike) * U * a;
+        headZ += (-5.0 * anticipation + 2.5 * strike) * U * a;
+        headPitch += (-0.16 * anticipation + 0.14 * strike) * a;
+      }
+
+      // Defeat = Retract head inside stone shell, carapace settles down, caldera dims
+      if (defeatDrop > 0.002) {
+        const d = defeatDrop;
+        torsoY -= 2.2 * U * d;
+        torsoRotX += 0.12 * d;
+        headZ -= 9.5 * U * d;
+        headY -= 2.4 * U * d;
+        headPitch += 0.3 * d;
+      }
+
+      rootBody.position.y = bodyLiftY;
+      rootBody.rotation.set(bodyRotX, bodyRotY, bodyRotZ);
+      torsoPivot.position.set(0.017 * U, torsoY, torsoZ);
+      torsoPivot.rotation.set(torsoRotX, 0, torsoRotZ);
+      headPivot.position.set(0.031 * U, headY, headZ);
 
       sampleSettlementWind(podiumCenter.x, podiumCenter.z, elapsed, 7.1, windSample);
 
       stepSpring2D(
         headSpring,
         safeDt,
-        breath * 0.04,
+        headPitch,
         windSample.windZ * 0.02,
         0,
         0,
         leatherPreset,
-        Math.sin(elapsed * 0.75) * 0.08
+        headYaw
       );
       headPivot.rotation.set(headSpring.angleX, headSpring.yaw, headSpring.angleZ);
 
-      const jetSurge = 1 + Math.sin(elapsed * 3.8) * 0.12 + Math.cos(elapsed * 6.5) * 0.04;
-      const jetRad = 1 / Math.sqrt(jetSurge);
-      lavaJetGroup.scale.set(jetRad, jetSurge, jetRad);
-      lavaJetGroup.rotation.y = 0.27 + elapsed * 1.15;
+      const jetPower = 1 + attackEnv.strike * attackBlend * 0.38 - defeatDrop * 0.58;
+      const jetSurge = (1 + Math.sin(elapsed * 3.8) * 0.12 * idleScale + Math.cos(elapsed * 6.5) * 0.04 * idleScale) * jetPower;
+      const jetRad = 1 / Math.sqrt(Math.max(0.45, jetSurge));
+      lavaJetGroup.scale.set(jetRad, Math.max(0.35, jetSurge), jetRad);
+      lavaJetGroup.rotation.y = 0.27 + elapsed * 1.15 * (1 - defeatDrop * 0.75);
 
       const lowerHeave = Math.sin(elapsed * 2.1);
       stepSpring2D(
         ashLowerSpring,
         safeDt,
-        windSample.windZ * 0.06 * clothPreset.windScale,
-        -windSample.windX * 0.06 * clothPreset.windScale,
+        windSample.windZ * 0.06 * clothPreset.windScale - torsoRotX * 0.35,
+        -windSample.windX * 0.06 * clothPreset.windScale - torsoRotZ * 0.35,
         0,
         0,
         clothPreset
       );
-      ashLowerGroup.position.y = (66.419 + lowerHeave * 0.9) * U;
-      ashLowerGroup.rotation.set(ashLowerSpring.angleX, 0.41 + elapsed * 0.35, ashLowerSpring.angleZ);
-      ashLowerGroup.scale.setScalar(1 + Math.sin(elapsed * 2.6) * 0.045);
+      ashLowerGroup.position.y = (66.419 + lowerHeave * 0.9 * idleScale - defeatDrop * 5.0) * U;
+      ashLowerGroup.rotation.set(ashLowerSpring.angleX, 0.41 + elapsed * 0.35 * (1 - defeatDrop * 0.7), ashLowerSpring.angleZ);
+      ashLowerGroup.scale.setScalar((1 + Math.sin(elapsed * 2.6) * 0.045) * (1 - defeatDrop * 0.35));
 
       const upperHeave = Math.sin(elapsed * 1.85 - 0.8);
       stepSpring2D(
@@ -496,9 +570,9 @@ export function createMythicHeroBacobaco(
         0,
         plumePreset
       );
-      ashUpperGroup.position.y = (79.631 + upperHeave * 1.1) * U;
-      ashUpperGroup.rotation.set(ashUpperSpring.angleX, -0.52 - elapsed * 0.28, ashUpperSpring.angleZ);
-      ashUpperGroup.scale.setScalar(1 + Math.cos(elapsed * 2.3) * 0.055);
+      ashUpperGroup.position.y = (79.631 + upperHeave * 1.1 * idleScale - defeatDrop * 7.5) * U;
+      ashUpperGroup.rotation.set(ashUpperSpring.angleX, -0.52 - elapsed * 0.28 * (1 - defeatDrop * 0.7), ashUpperSpring.angleZ);
+      ashUpperGroup.scale.setScalar((1 + Math.cos(elapsed * 2.3) * 0.055) * (1 - defeatDrop * 0.45));
 
       for (let i = 0; i < volcanoEmbers.length; i++) {
         const e = volcanoEmbers[i];
@@ -506,7 +580,7 @@ export function createMythicHeroBacobaco(
         const ang = e.baseAng + phase * 1.4;
         const rad = (9.0 + phase * 5.2) * U;
         const life = Math.sin(phase * Math.PI);
-        e.node.visible = life > 0.08;
+        e.node.visible = life > 0.08 && defeatDrop < 0.7;
         if (e.node.visible) {
           e.node.position.set(
             Math.cos(ang) * rad,
@@ -514,11 +588,13 @@ export function createMythicHeroBacobaco(
             (-1.037 + Math.sin(ang) * rad / U) * U
           );
           e.node.rotation.y = 0.33 + i * 0.7 + elapsed * 2.1;
-          e.node.scale.setScalar(0.6 + life * 0.65);
+          e.node.scale.setScalar((0.6 + life * 0.65) * (1 - defeatDrop * 0.5));
         }
       }
 
-      materials.emissive.emissiveIntensity = 1.42 + Math.sin(elapsed * 3.2) * 0.28;
+      materials.emissive.emissiveIntensity =
+        (1.42 + Math.sin(elapsed * 3.2) * 0.28 + attackEnv.strike * attackBlend * 0.7) *
+        (1 - defeatDrop * 0.82);
     }
   );
 }

@@ -87,6 +87,9 @@ export function createMythicHeroApolaki(
     emissiveBaseIntensity: 1.4,
     emissivePulseAmp: 0.25,
     emissivePulseSpeed: 3.0,
+    locomotionMode: 'march',
+    attackStyle: 'spearThrust',
+    beatPeaks: [0.45],
     basePose: {
       leftArmRotX: -0.02,
       leftArmRotY: 0.04,
@@ -724,14 +727,18 @@ export function createMythicHeroApolaki(
       const plumePreset = SECONDARY_SPRING_PRESETS.lightPlume;
 
       return {
-        onAnimate: (dt, elapsed) => {
-          sunRack.rotation.z = Math.sin(elapsed * 0.9) * 0.05;
-          sunCoronaWheel.rotation.z = elapsed * 0.65;
-          const coronaPulse = 1 + Math.sin(elapsed * 2.5) * 0.04;
+        onAnimate: (dt, elapsed, motion) => {
+          const strikeBoost = motion?.attackStrike ?? 0;
+          const defeatDrop = motion?.defeatDrop ?? 0;
+          const windBack = motion?.windBackBoost ?? 0;
+
+          sunRack.rotation.z = Math.sin(elapsed * 0.9) * 0.05 * (1 - defeatDrop * 0.8);
+          sunCoronaWheel.rotation.z = elapsed * (0.65 + strikeBoost * 1.4) * (1 - defeatDrop * 0.75);
+          const coronaPulse = (1 + Math.sin(elapsed * 2.5) * 0.04 + strikeBoost * 0.14) * (1 - defeatDrop * 0.25);
           sunCoronaWheel.scale.set(coronaPulse, coronaPulse, 1);
 
           shieldBossAura.rotation.y = elapsed * 1.45;
-          const auraPulse = 1 + Math.sin(elapsed * 3.2) * 0.07;
+          const auraPulse = 1 + Math.sin(elapsed * 3.2) * 0.07 + strikeBoost * 0.22;
           shieldBossAura.scale.set(auraPulse, 1, auraPulse);
 
           for (let i = 0; i < spearEmbers.length; i++) {
@@ -742,7 +749,7 @@ export function createMythicHeroApolaki(
               Math.sin(elapsed * 3.8 + i * 2.0) * 3.2 * U,
               Math.sin(ang) * 3.5 * U
             );
-            e.node.scale.setScalar(0.75 + Math.sin(elapsed * 5.2 + i) * 0.25);
+            e.node.scale.setScalar((0.75 + Math.sin(elapsed * 5.2 + i) * 0.25 + strikeBoost * 0.35) * (1 - defeatDrop * 0.65));
           }
 
           sampleSettlementWind(podiumCenter.x, podiumCenter.z, elapsed, 0.7, windSample);
@@ -750,12 +757,12 @@ export function createMythicHeroApolaki(
           stepCoupledCloth2Segment(
             capeCloth,
             dt,
-            0.05 + Math.max(0, tiltSample.x),
+            0.05 + windBack + Math.max(0, tiltSample.x),
             tiltSample.z,
             0,
             0,
             windSample.windZ * 0.75,
-            Math.max(0, windSample.windX * 0.65),
+            Math.max(0, windSample.windX * 0.65) + windBack * 1.4,
             elapsed,
             0.7,
             clothPreset,
@@ -768,7 +775,7 @@ export function createMythicHeroApolaki(
           stepSpring2D(
             tassetLeftSpring,
             dt,
-            tiltSample.x + windSample.windX * 0.08,
+            tiltSample.x + windSample.windX * 0.08 + windBack * 0.35,
             tiltSample.z + windSample.windZ * 0.06,
             0,
             0,
@@ -777,7 +784,7 @@ export function createMythicHeroApolaki(
           stepSpring2D(
             tassetRightSpring,
             dt,
-            tiltSample.x + windSample.windX * 0.08,
+            tiltSample.x + windSample.windX * 0.08 + windBack * 0.35,
             tiltSample.z - windSample.windZ * 0.06,
             0,
             0,
@@ -790,7 +797,7 @@ export function createMythicHeroApolaki(
           stepSpring2D(
             hairTailSpring,
             dt,
-            0.08 + Math.max(0, tiltSample.x) + windSample.windX * 0.14 * plumePreset.windScale,
+            0.08 + windBack * 0.9 + Math.max(0, tiltSample.x) + windSample.windX * 0.14 * plumePreset.windScale,
             tiltSample.z + windSample.windZ * 0.14 * plumePreset.windScale,
             0,
             0,

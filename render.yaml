@@ -3,14 +3,12 @@ services:
     name: apir-apir-tcg
     runtime: node
     plan: free
-    buildCommand: bun install --frozen-lockfile && bun run build
+    buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: 22
-      - key: BUN_VERSION
-        value: 1.4.5
       - key: NODE_ENV
         value: production
       - key: MULTIPLAYER_FIREBASE_API_KEY
