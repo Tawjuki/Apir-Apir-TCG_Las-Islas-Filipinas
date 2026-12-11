@@ -81,7 +81,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       </div>
 
       {/* Top-Middle Aligned Animated Title */}
-      <header className="relative z-10 w-full shrink-0 flex justify-center pt-[clamp(8px,1.8dvh,20px)] -mb-[clamp(16px,3.5dvh,40px)] px-4 pointer-events-none select-none">
+      <header className="relative z-10 w-full shrink-0 flex justify-center pt-14 sm:pt-5 pb-1 sm:pb-3 px-6 pointer-events-none select-none">
         {!titleFailed ? (
           <div className="menu-title-float relative inline-block">
             <img
@@ -89,7 +89,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               alt="Apir Apir"
               referrerPolicy="no-referrer"
               onError={() => setTitleFailed(true)}
-              className="block h-[clamp(168px,36dvh,396px)] w-auto max-w-[92vw] object-contain drop-shadow-[0_6px_16px_rgba(74,40,18,0.28)]"
+              className="block h-[clamp(72px,17dvh,220px)] w-auto max-w-[86vw] object-contain drop-shadow-[0_6px_16px_rgba(74,40,18,0.28)]"
             />
             {/* Periodic Light Streak Masked Strictly to Title Letters */}
             <div
@@ -110,17 +110,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </div>
           </div>
         ) : (
-          <h1 className="menu-title-float font-display text-5xl sm:text-6xl lg:text-7xl font-bold tracking-wider text-[#382115] drop-shadow-[0_3px_0_#FFF8E6]">
+          <h1 className="menu-title-float font-display text-4xl sm:text-6xl lg:text-7xl font-bold tracking-wider text-[#382115] drop-shadow-[0_3px_0_#FFF8E6]">
             APIR APIR
           </h1>
         )}
       </header>
 
       {/* Menu Navigation with Hand-Drawn Pastel Crayon Canvas & Illustrated Icons */}
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-center px-[clamp(24px,4.5vw,84px)] py-2">
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-center px-6 sm:px-14 lg:px-20 py-1 sm:py-2 overflow-hidden">
         <nav
           aria-label="Main Menu"
-          className="flex flex-col gap-[clamp(7px,1.1dvh,13px)] w-full max-w-[clamp(256px,20vw,332px)]"
+          className="flex flex-col gap-[clamp(6px,1.3dvh,14px)] w-full max-w-[300px] sm:max-w-[336px] mx-auto sm:mx-0"
         >
           {MENU_ITEMS.map((item, idx) => {
             const isActive = idx === activeIndex;
@@ -148,10 +148,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   playClickSfx(settings);
                   onSelect(item.id);
                 }}
-                className={`group relative overflow-hidden flex items-center h-[clamp(44px,5.2dvh,60px)] w-full rounded-2xl text-left transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A55734] active:scale-[0.98] ${
+                className={`group relative overflow-hidden flex items-center h-[clamp(38px,6.4dvh,52px)] w-full rounded-2xl text-left transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A55734] active:scale-[0.98] ${
                   isActive
-                    ? 'translate-x-1.5 scale-[1.03] drop-shadow-[0_6px_14px_rgba(122,68,28,0.28)]'
-                    : 'drop-shadow-[0_4px_8px_rgba(92,50,24,0.22)] hover:scale-[1.03] hover:drop-shadow-[0_6px_14px_rgba(122,68,28,0.28)]'
+                    ? 'translate-x-2 drop-shadow-[0_6px_14px_rgba(122,68,28,0.28)]'
+                    : 'drop-shadow-[0_4px_8px_rgba(92,50,24,0.22)] hover:translate-x-1.5 hover:drop-shadow-[0_6px_14px_rgba(122,68,28,0.28)]'
                 }`}
               >
                 {/* Pastel Crayon Skill HUD Texture */}
@@ -175,15 +175,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 />
 
                 {/* Illustrated Icon + Label + Indicator */}
-                <span className="relative z-10 flex items-center justify-between w-full px-[clamp(14px,1.2vw,20px)] gap-2.5">
-                  <span className="flex items-center gap-2.5 min-w-0">
+                <span className="relative z-10 flex items-center justify-between w-full px-5 gap-3">
+                  <span className="flex items-center gap-3 min-w-0">
                     <img
                       src={item.icon}
                       alt=""
                       aria-hidden="true"
-                      className="w-7 h-7 object-contain shrink-0 drop-shadow-[0_1px_1px_rgba(255,255,255,0.65)]"
+                      className="w-6 h-6 sm:w-7 sm:h-7 object-contain shrink-0 drop-shadow-[0_1px_1px_rgba(255,255,255,0.65)]"
                     />
-                    <span className="font-display text-[clamp(0.9375rem,1vw,1.125rem)] font-bold tracking-[0.07em] uppercase text-[#331B0E] drop-shadow-[0_1px_0_rgba(255,250,235,0.75)]">
+                    <span className="font-display text-[14px] sm:text-base font-bold tracking-[0.07em] uppercase text-[#331B0E] drop-shadow-[0_1px_0_rgba(255,250,235,0.75)]">
                       {item.label}
                     </span>
                   </span>
@@ -203,8 +203,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       </div>
 
       {/* Warm Sketchbook Footer Hint */}
-      <footer className="relative z-10 shrink-0 px-[clamp(24px,4.5vw,84px)] pb-[clamp(14px,2.2dvh,28px)] pt-1">
-        <p className="inline-block rounded-lg bg-[#FFF8E6]/85 border border-[#BA7C4A]/45 px-3 py-1 text-[clamp(0.75rem,0.8vw,0.875rem)] font-medium text-[#4A2B18] tracking-wide shadow-xs">
+      <footer className="relative z-10 shrink-0 px-6 sm:px-14 lg:px-20 pb-3 sm:pb-5 pt-1">
+        <p className="inline-block text-xs sm:text-sm font-semibold text-[#382115] tracking-wide [text-shadow:0_1px_2px_rgba(255,250,235,0.95)]">
           Arrow Keys Navigate · Enter Select
         </p>
       </footer>

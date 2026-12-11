@@ -10,6 +10,8 @@ import type { PhygitalHandSlot, StagedScanPickup } from '../../game/laneBattle';
 import type { CardSlotScannerState } from '../../game/phygitalScanCore';
 import type { GameSettings } from '../../game/types';
 import { UI_ICONS } from '../../game/uiIcons';
+import { HudNotebookPanel } from '../HudNotebookPanel';
+import { IconBackdropButton } from '../IconBackdropButton';
 
 export { resolveRealDigitalCardMeta, type ResolvedDigitalCardMeta };
 
@@ -53,11 +55,16 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
   const stagedCodeSet = new Set(pickups.map((p) => p.code));
 
   const handPanel = phygitalHand && phygitalHand.length > 0 && (
-    <div
-      data-testid="phygital-drawn-hand-list"
-      className="crayon-hud pointer-events-auto w-[300px] sm:w-[324px] rounded-2xl px-3 py-2 shrink-0"
+    <HudNotebookPanel
+      variant="hud1"
+      className="pointer-events-auto w-[296px] sm:w-[344px] shrink-0"
+      contentClassName="!py-3 !px-5 sm:!pl-7 sm:!pr-5"
     >
-      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#E6CFAF]">
+      <div
+        data-testid="phygital-drawn-hand-list"
+        className="w-full"
+      >
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E6CFAF]">
         <span className="inline-flex items-center gap-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#382115]">
           <img
             src={UI_ICONS.fortuneBoxOpen}
@@ -74,13 +81,13 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
           </span>
         )}
       </div>
-      <div className="mt-1.5 flex flex-col gap-1">
+      <div className="mt-2 flex flex-col gap-1.5">
         {phygitalHand.map((slot, idx) => {
           if (!slot) {
             return (
               <div
                 key={`empty-${idx}`}
-                className="flex items-center justify-between gap-2 rounded-lg border border-[#E6CFAF] bg-[#F7ECD7] px-2 py-1 text-[11px] text-[#8E7662]"
+                className="flex items-center justify-between gap-2 rounded-lg border border-[#E6CFAF] bg-[#F7ECD7] px-2.5 py-1.5 text-[11px] text-[#8E7662]"
               >
                 <span className="font-mono tabular-nums">Slot {idx + 1}</span>
                 <span>Spent</span>
@@ -96,7 +103,7 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
               data-testid={`phygital-hand-slot-${idx}`}
               data-card-code={slot.code}
               data-card-id={slot.cardId}
-              className={`flex items-center justify-between gap-2 rounded-lg border-2 px-2 py-1 text-[11px] ${
+              className={`flex items-center justify-between gap-2.5 rounded-lg border-2 px-2.5 py-1.5 text-[11px] ${
                 isStaged
                   ? 'border-[#4EA87E] bg-[#DFF6EA] text-[#164A32]'
                   : 'border-[#D4B68C] bg-[#FFFDF6] text-[#382115]'
@@ -119,7 +126,8 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
           );
         })}
       </div>
-    </div>
+      </div>
+    </HudNotebookPanel>
   );
 
   if (pickups.length === 0) {
@@ -128,17 +136,13 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
     return (
       <div
         data-testid="phygital-staging-dock"
-        className="pointer-events-none flex flex-col items-end gap-2 max-h-[66vh] overflow-y-auto pr-0.5"
+        className="pointer-events-none flex flex-col items-end gap-3 max-h-[calc(100dvh-225px)] overflow-y-auto no-scrollbar pr-0.5"
       >
         {handPanel}
-        <div
-          className={`pointer-events-auto w-[300px] sm:w-[324px] rounded-2xl border-2 px-3.5 py-2.5 shadow-[0_6px_0_rgba(120,76,42,0.16)] transition-colors duration-150 ${
-            isUncertain
-              ? 'border-[#D65A6A] bg-[#FFE8EC]/96 text-[#781D2B]'
-              : isDetecting
-                ? 'border-[#C98636] bg-[#FFF1D2]/96 text-[#6B3B10]'
-                : 'crayon-hud text-[#382115]'
-          }`}
+        <HudNotebookPanel
+          variant="hud2"
+          className="pointer-events-auto w-[296px] sm:w-[344px] shrink-0"
+          contentClassName="!py-3 !px-5 sm:!pl-7 sm:!pr-6"
         >
           <div className="flex items-center justify-between gap-2 text-[11px] text-[#6B4736]">
             <span className="font-display font-bold text-[#382115]">
@@ -148,11 +152,19 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
               Mouse Controls
             </span>
           </div>
-          <p className="mt-1 text-xs leading-snug">
+          <p
+            className={`mt-1 text-xs leading-snug font-semibold ${
+              isUncertain
+                ? 'text-[#8F1F30]'
+                : isDetecting
+                  ? 'text-[#7A4414]'
+                  : 'text-[#5C3A28]'
+            }`}
+          >
             {slotStatusMessage ??
               'Show a physical card matching one of the drawn hand IDs above in camera view to stage it.'}
           </p>
-        </div>
+        </HudNotebookPanel>
       </div>
     );
   }
@@ -160,13 +172,13 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
   return (
     <div
       data-testid="phygital-staging-dock"
-      className="pointer-events-auto flex flex-col items-end gap-2 max-h-[66vh] overflow-y-auto pr-0.5"
+      className="pointer-events-auto flex flex-col items-end gap-3 max-h-[calc(100dvh-225px)] overflow-y-auto pr-0.5"
     >
       {handPanel}
       {trackedVisibleCodes.length > 0 && (
         <div
           data-testid="phygital-visible-cards-bar"
-          className="rounded-xl border-2 border-[#4EA87E] bg-[#DFF6EA]/96 px-2.5 py-1 text-[11px] font-mono tabular-nums font-bold text-[#164A32] shadow"
+          className="rounded-xl border-2 border-[#4EA87E] bg-[#DFF6EA]/96 px-3 py-1.5 text-[11px] font-mono tabular-nums font-bold text-[#164A32] shadow"
         >
           Visible: {trackedVisibleCodes.map((c) => `#${c}`).join(', ')}
         </div>
@@ -194,7 +206,7 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
                 onStartMouseDrag?.(pickup.code, e);
               }
             }}
-            className={`w-[300px] sm:w-[324px] rounded-2xl border-2 p-3 shadow-[0_6px_0_rgba(120,76,42,0.18)] transition-[transform,border-color,opacity,background-color] duration-150 select-none shrink-0 ${
+            className={`w-[296px] sm:w-[344px] rounded-2xl border-2 p-3.5 sm:p-4 shadow-[0_6px_0_rgba(120,76,42,0.18)] transition-[transform,border-color,opacity,background-color] duration-150 select-none shrink-0 ${
               isGrabbed
                 ? 'opacity-55 border-[#4EA87E] bg-[#E2F4EA] scale-[0.98]'
                 : isSelected
@@ -203,7 +215,7 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
             }`}
           >
             {/* Top Row: Portrait + Identity + Cancel */}
-            <div className="flex items-start gap-2.5">
+            <div className="flex items-start gap-3">
               <div
                 className="w-14 h-16 shrink-0 rounded-xl overflow-hidden border-2 bg-[#FFF4DC] flex items-center justify-center"
                 style={{ borderColor: meta.accentHex || '#BA7C4A' }}
@@ -232,8 +244,8 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
                       #{pickup.code} · {meta.categoryLabel} · {meta.subCategoryLabel}
                     </p>
                   </div>
-                  <button
-                    type="button"
+                  <IconBackdropButton
+                    variant="circle"
                     aria-label={`Cancel staged card #${pickup.code}`}
                     data-testid="phygital-cancel-staged-btn"
                     onPointerDown={(e) => e.stopPropagation()}
@@ -242,10 +254,10 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
                       playClickSfx(settings);
                       onCancelPickup?.(pickup.code);
                     }}
-                    className="p-1 rounded-lg border-2 border-[#C29060] bg-[#FFFDF5] text-[#5C3A28] hover:text-[#382115] hover:border-[#A55734] cursor-pointer shrink-0"
+                    className="w-7 h-7 shrink-0"
                   >
                     <X className="w-3.5 h-3.5" />
-                  </button>
+                  </IconBackdropButton>
                 </div>
 
                 <div className="mt-1.5 flex items-center gap-2 text-xs">
@@ -276,7 +288,7 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
             </div>
 
             {/* Hairline divider + Real Statistics Grid */}
-            <div className="mt-2.5 pt-2 border-t border-[#E6CFAF] grid grid-cols-4 gap-1.5 text-center">
+            <div className="mt-3 pt-2.5 border-t border-[#E6CFAF] grid grid-cols-4 gap-2 text-center">
               {meta.stats.map((st) => (
                 <div key={st.label} className="min-w-0">
                   <div className="text-[10px] font-semibold text-[#7C5944] leading-none">{st.label}</div>
@@ -288,13 +300,13 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
             </div>
 
             {/* Real Ability / Effect Summary */}
-            <div className="mt-2 pt-2 border-t border-[#E6CFAF] text-[11px] leading-snug text-[#5C3A28]">
+            <div className="mt-2.5 pt-2.5 border-t border-[#E6CFAF] text-xs leading-relaxed text-[#5C3A28]">
               <span className="font-bold text-[#8A4524]">{meta.abilityName}: </span>
               <span>{meta.abilitySummary}</span>
             </div>
 
             {/* Interactive Grab Hint & AR Preview / Confirmation Deploy Controls */}
-            <div className="mt-2.5 pt-2 border-t border-[#E6CFAF] flex items-center justify-between gap-2">
+            <div className="mt-3 pt-2.5 border-t border-[#E6CFAF] flex items-center justify-between gap-2.5">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#1B6B46] truncate">
                 <Move className="w-3 h-3 shrink-0" />
                 {isGrabbed
@@ -306,18 +318,19 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
                       : 'Click to select or drag to board'}
               </span>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 {onTriggerArEffect && (
-                  <button
-                    type="button"
+                  <IconBackdropButton
                     data-testid="phygital-trigger-ar-btn"
+                    tone="sky"
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
                       playClickSfx(settings);
                       onTriggerArEffect(pickup.code);
                     }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-xl border-2 border-[#4CA6B8] bg-[#E5F6FA] text-[11px] font-bold text-[#154A54] hover:bg-[#D2EFF7] cursor-pointer whitespace-nowrap"
+                    className="px-2.5 py-1 min-h-[28px]"
+                    contentClassName="text-[11px] font-bold"
                   >
                     <img
                       src={UI_ICONS.ar}
@@ -327,28 +340,25 @@ export const PhygitalCardStagingDock: React.FC<PhygitalCardStagingDockProps> = (
                       className="w-3.5 h-3.5 object-contain"
                     />
                     AR Effect
-                  </button>
+                  </IconBackdropButton>
                 )}
 
                 {!meta.isEquipment && onQuickDeploy && (
-                  <button
-                    type="button"
+                  <IconBackdropButton
                     data-testid="phygital-quick-deploy-btn"
+                    tone={affordable ? 'emerald' : 'default'}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
                       playClickSfx(settings);
                       onQuickDeploy(pickup.code);
                     }}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold cursor-pointer whitespace-nowrap border-2 ${
-                      affordable
-                        ? 'bg-[#BEEFD9] border-[#3C8E67] text-[#154830] hover:bg-[#A5E5C8]'
-                        : 'border-[#C29060] bg-[#FFFDF5] text-[#382115] hover:border-[#A55734]'
-                    }`}
+                    className="px-3 py-1 min-h-[28px]"
+                    contentClassName="text-[11px] font-bold"
                   >
                     <Hand className="w-3 h-3" />
                     {affordable ? 'Deploy' : 'Check Cost'}
-                  </button>
+                  </IconBackdropButton>
                 )}
               </div>
             </div>

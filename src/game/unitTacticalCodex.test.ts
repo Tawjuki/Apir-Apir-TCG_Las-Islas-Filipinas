@@ -14,6 +14,7 @@ import { DEFAULT_PLAYER_DECK } from './deck';
 import { UnitHoverCard } from '../components/UnitHoverCard';
 import { ShopView } from '../components/ShopView';
 import { DeckView } from '../components/DeckView';
+import { MainMenu } from '../components/MainMenu';
 
 describe('unitTacticalCodex and UnitHoverCard', () => {
   it('registers all 51 selectable PlayView units across Mandirigma, 40 class units, and 10 mythics', () => {
@@ -261,6 +262,9 @@ describe('unitTacticalCodex and UnitHoverCard', () => {
     assert.ok(decodedShop.includes('Bountiful Harvest'));
     assert.ok(decodedShop.includes('Description'));
     assert.ok(decodedShop.includes('data-anim-btn="building-toggle"'));
+    assert.ok(decodedShop.includes('data-testid="shop-4x4-grid"'));
+    assert.equal(decodedShop.includes('overflow-y-auto'), false, 'ShopView must not have scrollable containers');
+    assert.equal(decodedShop.match(/data-unit-id="/g)?.length ?? 0, 16, 'ShopView renders strict 4x4 (16 cards/page)');
 
     const deckHtml = renderToStaticMarkup(
       React.createElement(DeckView, {
@@ -272,6 +276,19 @@ describe('unitTacticalCodex and UnitHoverCard', () => {
     );
     assert.ok(deckHtml.includes('Makers'));
     assert.ok(deckHtml.includes('data-testid="deck-5x6-grid"'));
+    assert.ok(deckHtml.includes('data-testid="deck-cards-3x4-grid"'));
+    assert.ok(deckHtml.includes('data-testid="deck-voxel-card-box"'));
     assert.ok(deckHtml.includes('Cards'));
+    assert.ok(deckHtml.includes('no-scrollbar'), 'DeckView scrollable card grids must hide scrollbars');
+    assert.equal(deckHtml.match(/data-testid="deck-unit-card-/g)?.length ?? 0, 12, 'DeckView Cards renders strict 3x4 (12 cards/page)');
+
+    const menuHtml = renderToStaticMarkup(
+      React.createElement(MainMenu, {
+        settings: DEFAULT_SETTINGS,
+        onSelect: () => {},
+      })
+    );
+    assert.ok(menuHtml.includes('Main Menu'));
+    assert.equal(menuHtml.includes('overflow-y-auto'), false, 'MainMenu must not have scrollable containers');
   });
 });

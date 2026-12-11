@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AlertTriangle, CameraOff, RefreshCw, X } from 'lucide-react';
 import type { BoardCalibrationStatus, CameraResolutionPreset } from '../../game/ar';
 import type { ArucoDetectionMode } from '../../game/arucoDetector';
 import { playClickSfx } from '../../game/audio';
 import type { GameSettings } from '../../game/types';
 import { UI_ICONS } from '../../game/uiIcons';
+import { IconBackdropButton } from '../IconBackdropButton';
 import type { PhygitalNoticeState } from './usePhygitalCameraSession';
 
 export interface PhygitalCameraControlsToolbarProps {
@@ -47,33 +48,44 @@ export const PhygitalCameraControlsToolbar: React.FC<PhygitalCameraControlsToolb
   onChangeResolution,
   onToggleCanvasMirror,
   onChangeArucoMode,
-}) => (
-  <div className="crayon-hud relative pointer-events-auto flex items-center gap-1.5 rounded-2xl p-1.5 shrink-0">
-    <button
-      type="button"
+}) => {
+  useEffect(() => {
+    if (!phygitalCamMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onToggleCamMenu();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [phygitalCamMenuOpen, onToggleCamMenu]);
+
+  return (
+    <div className="relative pointer-events-auto flex items-center gap-2 shrink-0">
+    <IconBackdropButton
       data-testid="phygital-recalibrate-btn"
       title="Recalibrate physical board corners"
+      tone={calibrationStatus === 'recalibration_suggested' ? 'gold' : 'default'}
+      active={calibrationStatus === 'recalibration_suggested'}
       onClick={() => {
         playClickSfx(settings);
         onRecalibrate();
       }}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-xl border-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-        calibrationStatus === 'recalibration_suggested'
-          ? 'border-[#C98636] bg-[#FFF1D2] text-[#6B3B10]'
-          : 'crayon-btn-secondary'
-      }`}
+      className="px-3 py-1.5 min-h-[34px] shrink-0"
+      contentClassName="text-xs font-bold"
     >
-      <RefreshCw className="w-3.5 h-3.5 text-[#8A4524]" />
+      <RefreshCw className="w-3.5 h-3.5" />
       <span className="hidden sm:inline">Recalibrate</span>
-    </button>
+    </IconBackdropButton>
 
-    <button
-      type="button"
+    <IconBackdropButton
       onClick={() => {
         playClickSfx(settings);
         onOpenMarkers();
       }}
-      className="crayon-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+      className="px-3 py-1.5 min-h-[34px] shrink-0"
+      contentClassName="text-xs font-bold"
     >
       <img
         src={UI_ICONS.qr}
@@ -83,20 +95,18 @@ export const PhygitalCameraControlsToolbar: React.FC<PhygitalCameraControlsToolb
         className="w-3.5 h-3.5 object-contain"
       />
       <span className="hidden sm:inline">Markers</span>
-    </button>
+    </IconBackdropButton>
 
-    <button
-      type="button"
+    <IconBackdropButton
       aria-expanded={phygitalCamMenuOpen}
+      tone={phygitalCamMenuOpen ? 'gold' : 'default'}
+      active={phygitalCamMenuOpen}
       onClick={() => {
         playClickSfx(settings);
         onToggleCamMenu();
       }}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-xl border-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-        phygitalCamMenuOpen
-          ? 'border-[#A55734] bg-[#F6BA49] text-[#331B0E]'
-          : 'crayon-btn-secondary'
-      }`}
+      className="px-3 py-1.5 min-h-[34px] shrink-0"
+      contentClassName="text-xs font-bold"
     >
       <img
         src={UI_ICONS.ar}
@@ -106,30 +116,41 @@ export const PhygitalCameraControlsToolbar: React.FC<PhygitalCameraControlsToolb
         className="w-3.5 h-3.5 object-contain"
       />
       <span className="hidden sm:inline">Camera</span>
-    </button>
+    </IconBackdropButton>
 
-    <button
-      type="button"
+    <IconBackdropButton
       aria-label="Stop camera"
+      tone="danger"
       onClick={() => {
         playClickSfx(settings);
         onStopCamera();
       }}
-      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-xl border-2 border-[#C74759] bg-[#FFE6EA] text-xs font-bold text-[#7D1D2B] hover:bg-[#FFD4DB] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+      className="px-3 py-1.5 min-h-[34px] shrink-0"
+      contentClassName="text-xs font-bold"
     >
       <CameraOff className="w-3.5 h-3.5" />
       <span className="hidden sm:inline">Stop</span>
-    </button>
+    </IconBackdropButton>
 
     {phygitalCamMenuOpen && (
-      <div className="crayon-paper absolute right-0 top-full mt-2 w-64 rounded-2xl p-3 space-y-2.5 z-30">
-        <div className="flex items-center justify-between text-xs">
+      <div className="crayon-paper absolute right-0 top-full mt-2.5 w-72 rounded-2xl p-4 space-y-3.5 z-30">
+        <div className="flex items-center justify-between gap-2 text-xs">
           <span className="font-bold text-[#382115]">Camera</span>
-          {videoDimsLabel && (
-            <span className="font-mono tabular-nums text-[11px] font-semibold text-[#6B4736]">
-              {videoDimsLabel}
-            </span>
-          )}
+          <div className="flex items-center gap-1.5">
+            {videoDimsLabel && (
+              <span className="font-mono tabular-nums text-[11px] font-semibold text-[#6B4736]">
+                {videoDimsLabel}
+              </span>
+            )}
+            <IconBackdropButton
+              variant="circle"
+              aria-label="Close camera settings"
+              onClick={onToggleCamMenu}
+              className="w-6 h-6"
+            >
+              <X className="w-3 h-3" />
+            </IconBackdropButton>
+          </div>
         </div>
 
         {cameraDevices.length > 0 && (
@@ -148,8 +169,8 @@ export const PhygitalCameraControlsToolbar: React.FC<PhygitalCameraControlsToolb
           </select>
         )}
 
-        <div className="flex items-center justify-between gap-1.5">
-          <div className="inline-flex items-center rounded-xl border-2 border-[#D4B68C] bg-[#FFFDF5] p-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="inline-flex items-center gap-1">
             {(
               [
                 { id: 'native', label: 'Native' },
@@ -157,78 +178,71 @@ export const PhygitalCameraControlsToolbar: React.FC<PhygitalCameraControlsToolb
                 { id: 'hd', label: '720p' },
               ] as const
             ).map((opt) => (
-              <button
+              <IconBackdropButton
                 key={opt.id}
-                type="button"
+                tone={resolutionPreset === opt.id ? 'gold' : 'muted'}
+                active={resolutionPreset === opt.id}
                 onClick={() => {
                   playClickSfx(settings);
                   onChangeResolution(opt.id);
                 }}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap ${
-                  resolutionPreset === opt.id
-                    ? 'bg-[#F6BA49] text-[#331B0E]'
-                    : 'text-[#5C3A28] hover:text-[#382115]'
-                }`}
+                className="px-2 py-1 min-h-[26px]"
+                contentClassName="text-[10px] font-bold"
               >
                 {opt.label}
-              </button>
+              </IconBackdropButton>
             ))}
           </div>
 
-          <button
-            type="button"
+          <IconBackdropButton
+            tone={canvasMirror ? 'emerald' : 'muted'}
+            active={canvasMirror}
             onClick={() => {
               playClickSfx(settings);
               onToggleCanvasMirror();
             }}
-            className={`px-2 py-1 rounded-xl border-2 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
-              canvasMirror
-                ? 'border-[#3C8E67] bg-[#DFF6EA] text-[#154830]'
-                : 'border-[#D4B68C] bg-[#FFFDF5] text-[#5C3A28] hover:text-[#382115]'
-            }`}
+            className="px-2.5 py-1 min-h-[26px]"
+            contentClassName="text-[10px] font-bold"
           >
-            {canvasMirror ? 'Canvas On' : 'Canvas Fix'}
-          </button>
+            {canvasMirror ? 'Safe Canvas: On' : 'Safe Canvas'}
+          </IconBackdropButton>
         </div>
 
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <span className="font-semibold text-[#6B4736]">ArUco</span>
-          <div className="inline-flex items-center rounded-xl border-2 border-[#D4B68C] bg-[#FFFDF5] p-0.5">
-            <button
-              type="button"
+          <div className="inline-flex items-center gap-1">
+            <IconBackdropButton
+              tone={arucoZoneMode === 'four_corner' ? 'gold' : 'muted'}
+              active={arucoZoneMode === 'four_corner'}
               onClick={() => {
                 playClickSfx(settings);
                 onChangeArucoMode('four_corner');
               }}
-              className={`px-2 py-0.5 rounded-lg font-bold cursor-pointer ${
-                arucoZoneMode === 'four_corner'
-                  ? 'bg-[#F6BA49] text-[#331B0E]'
-                  : 'text-[#5C3A28] hover:text-[#382115]'
-              }`}
+              className="px-2.5 py-0.5 min-h-[24px]"
+              contentClassName="text-[10px] font-bold"
             >
               4-Corner
-            </button>
-            <button
-              type="button"
+            </IconBackdropButton>
+            <IconBackdropButton
+              tone={arucoZoneMode === 'single_marker' ? 'gold' : 'muted'}
+              active={arucoZoneMode === 'single_marker'}
               onClick={() => {
                 playClickSfx(settings);
                 onChangeArucoMode('single_marker');
               }}
-              className={`px-2 py-0.5 rounded-lg font-bold cursor-pointer ${
-                arucoZoneMode === 'single_marker'
-                  ? 'bg-[#F6BA49] text-[#331B0E]'
-                  : 'text-[#5C3A28] hover:text-[#382115]'
-              }`}
+              className="px-2.5 py-0.5 min-h-[24px]"
+              contentClassName="text-[10px] font-bold"
             >
               Single
-            </button>
+            </IconBackdropButton>
           </div>
         </div>
         {cameraActive && <span className="sr-only">Camera active</span>}
       </div>
     )}
   </div>
-);
+  );
+};
 
 export interface PhygitalStatusBannersProps {
   settings: GameSettings;
@@ -260,58 +274,60 @@ export const PhygitalStatusBanners: React.FC<PhygitalStatusBannersProps> = ({
       <div
         role="status"
         data-testid="phygital-movement-warning"
-        className="crayon-hud pointer-events-auto flex flex-wrap items-center justify-center gap-2.5 rounded-xl border-2 border-[#C98636] bg-[#FFF1D2]/96 px-3.5 py-1.5 text-xs font-semibold text-[#6B3B10]"
+        className="pointer-events-auto flex flex-wrap items-center justify-center gap-3 px-2 py-1 text-xs font-bold text-[#FFE999] [text-shadow:0_1.5px_3px_rgba(12,6,2,0.98)]"
       >
-        <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-[#B36A1B]" />
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-[#FFE48A]" />
         <span>{movementWarning}</span>
-        <button
-          type="button"
+        <IconBackdropButton
           data-testid="phygital-warning-recalibrate-btn"
+          tone="gold"
           onClick={() => {
             playClickSfx(settings);
             onRecalibrate();
           }}
-          className="crayon-btn-primary px-2.5 py-0.5 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap"
+          className="px-3 py-1 min-h-[28px]"
+          contentClassName="text-[11px] font-bold"
         >
           Recalibrate
-        </button>
-        <button
-          type="button"
+        </IconBackdropButton>
+        <IconBackdropButton
+          variant="circle"
           aria-label="Dismiss movement warning"
           onClick={onDismissMovementWarning}
-          className="p-0.5 rounded text-[#6B3B10] hover:text-[#382115] cursor-pointer"
+          className="w-6 h-6"
         >
-          <X className="w-3.5 h-3.5" />
-        </button>
+          <X className="w-3 h-3" />
+        </IconBackdropButton>
       </div>
     )}
 
     {cameraActive && greenSignalDetected && (
       <div
         role="status"
-        className="crayon-hud pointer-events-auto flex items-center gap-2 rounded-xl border-2 border-[#C98636] bg-[#FFF1D2]/96 px-3 py-1.5 text-xs font-semibold text-[#6B3B10]"
+        className="pointer-events-auto flex items-center gap-2.5 px-2 py-1 text-xs font-bold text-[#FFE999] [text-shadow:0_1.5px_3px_rgba(12,6,2,0.98)]"
       >
         <span>Green frame</span>
-        <button
-          type="button"
+        <IconBackdropButton
           onClick={() => {
             playClickSfx(settings);
             onSwitchVga();
           }}
-          className="px-2 py-0.5 rounded-lg border-2 border-[#C98636] bg-[#FFFDF5] text-[11px] font-bold text-[#6B3B10] cursor-pointer whitespace-nowrap"
+          className="px-2.5 py-0.5 min-h-[28px]"
+          contentClassName="text-[11px] font-bold"
         >
           640×480
-        </button>
-        <button
-          type="button"
+        </IconBackdropButton>
+        <IconBackdropButton
+          tone="emerald"
           onClick={() => {
             playClickSfx(settings);
             onEnableCanvasMirror();
           }}
-          className="px-2 py-0.5 rounded-lg border-2 border-[#3C8E67] bg-[#DFF6EA] text-[11px] font-bold text-[#154830] cursor-pointer whitespace-nowrap"
+          className="px-2.5 py-0.5 min-h-[28px]"
+          contentClassName="text-[11px] font-bold"
         >
-          Canvas Fix
-        </button>
+          Safe Canvas
+        </IconBackdropButton>
       </div>
     )}
 
@@ -319,23 +335,23 @@ export const PhygitalStatusBanners: React.FC<PhygitalStatusBannersProps> = ({
       <div
         role="status"
         data-testid="phygital-scan-status"
-        className={`pointer-events-auto flex items-center gap-2 rounded-xl border-2 px-3.5 py-1.5 text-xs font-semibold shadow-lg ${
+        className={`pointer-events-auto flex items-center gap-2.5 px-2 py-1 text-xs font-bold [text-shadow:0_1.5px_3px_rgba(12,6,2,0.98)] ${
           phygitalNotice.kind === 'error'
-            ? 'border-[#C74759] bg-[#FFE6EA]/96 text-[#7D1D2B]'
+            ? 'text-[#FFB8C2]'
             : phygitalNotice.kind === 'success'
-              ? 'border-[#4EA87E] bg-[#DFF6EA]/96 text-[#164A32]'
-              : 'crayon-hud text-[#382115]'
+              ? 'text-[#B8F5D4]'
+              : 'text-[#FFFDF5]'
         }`}
       >
         <span>{phygitalNotice.message}</span>
-        <button
-          type="button"
+        <IconBackdropButton
+          variant="circle"
           aria-label="Dismiss scan notice"
           onClick={onDismissNotice}
-          className="p-0.5 rounded hover:opacity-75 cursor-pointer"
+          className="w-6 h-6"
         >
-          <X className="w-3.5 h-3.5" />
-        </button>
+          <X className="w-3 h-3" />
+        </IconBackdropButton>
       </div>
     )}
   </>

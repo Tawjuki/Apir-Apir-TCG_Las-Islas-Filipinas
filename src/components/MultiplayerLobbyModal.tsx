@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Copy } from 'lucide-react';
+import { CheckCircle2, Copy } from 'lucide-react';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -15,6 +15,8 @@ import type {
 } from '../game/multiplayerTypes';
 import { UI_ICONS } from '../game/uiIcons';
 import type { GameSettings, PlayMode } from '../game/types';
+import { IconBackdropButton } from './IconBackdropButton';
+import { StorybookModal } from './StorybookUi';
 
 interface MultiplayerLobbyModalProps {
   settings: GameSettings;
@@ -185,237 +187,251 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
     });
   };
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="multiplayer-lobby-title"
-      onClick={() => {
-        playClickSfx(settings);
-        onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center storybook-overlay-backdrop p-4 sm:p-6"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-2xl max-h-[85dvh] flex flex-col overflow-hidden storybook-overlay-panel text-[#382115]"
-      >
-        <div className="storybook-overlay-header px-4 sm:px-5 py-3 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-lg bg-[#FFFDF5] border-2 border-[#8A4E24] flex items-center justify-center shrink-0">
-              <img src={UI_ICONS.battle} alt="" aria-hidden="true" className="w-5 h-5 object-contain" />
-            </span>
-            <h2
-              id="multiplayer-lobby-title"
-              className="font-display text-lg sm:text-xl font-extrabold tracking-wide text-[#382115] truncate"
-            >
-              1v1 Multiplayer Lobby
-            </h2>
-          </div>
+  const connectionLabel =
+    wsStatus === 'connected'
+      ? 'Lobby Online'
+      : wsStatus === 'connecting'
+        ? 'Connecting...'
+        : 'Offline';
 
-          <button
-            type="button"
+  return (
+    <StorybookModal
+      title="1v1 Multiplayer Lobby"
+      titleId="multiplayer-lobby-title"
+      iconSrc={UI_ICONS.battle}
+      size="2xl"
+      zIndexClass="z-50"
+      settings={settings}
+      onClose={onClose}
+      headerRight={
+        user ? (
+          <span
+            className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+              wsStatus === 'connected'
+                ? 'border-[#3C8E68] bg-[#DFF6EA] text-[#175438]'
+                : wsStatus === 'connecting'
+                  ? 'border-[#C88844] bg-[#FFF2C9] text-[#5C3110]'
+                  : 'border-[#D45B6E] bg-[#FFE8EC] text-[#7A1E2E]'
+            }`}
+          >
+            {connectionLabel}
+          </span>
+        ) : null
+      }
+    >
+      {!user || !profile ? (
+        <div className="py-6 text-center space-y-5">
+          <p className="text-sm text-[#6B4736] max-w-md mx-auto leading-relaxed">
+            Sign in with your account before creating or joining an online 1v1 room.
+          </p>
+          <IconBackdropButton
+            tone="gold"
+            disabled={authBusy}
             onClick={() => {
               playClickSfx(settings);
-              onClose();
+              void signInWithGoogle();
             }}
-            aria-label="Close"
-            className="storybook-btn-back inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+            className="px-6 py-3 min-h-[44px]"
+            contentClassName="text-sm font-bold"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back
-          </button>
+            <img src={UI_ICONS.story} alt="" aria-hidden="true" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
+            {authBusy ? 'Signing In...' : 'Log In / Sign Up'}
+          </IconBackdropButton>
         </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto storybook-lined-paper p-4 sm:p-5 space-y-4">
-        {!user || !profile ? (
-          <div className="storybook-section p-5 text-center space-y-4">
-            <p className="text-sm text-[#6B4736]">
-              Sign in with your account before creating or joining an online 1v1 room.
-            </p>
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={() => {
-                playClickSfx(settings);
-                void signInWithGoogle();
-              }}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl crayon-btn-primary text-sm font-bold cursor-pointer disabled:opacity-60"
+      ) : !room ? (
+        <div className="space-y-6">
+          {wsStatus !== 'connected' && (
+            <div
+              role="status"
+              className="rounded-xl border-2 border-[#D8B48C] bg-[#FFF8EA] px-4 py-3 flex items-center justify-between gap-3 text-xs"
             >
-              <img src={UI_ICONS.story} alt="" aria-hidden="true" className="w-5 h-5 object-contain" />
-              {authBusy ? 'Signing In...' : 'Log In / Sign Up'}
-            </button>
-          </div>
-        ) : !room ? (
-          <div className="space-y-4">
-            <div className="storybook-section p-4 space-y-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#7A5138]">
-                Host New Match
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
+              <span className="font-semibold text-[#6B4736]">
+                {wsStatus === 'connecting'
+                  ? 'Connecting to multiplayer lobby server...'
+                  : 'Not connected to multiplayer lobby server.'}
+              </span>
+              {wsStatus === 'disconnected' && (
+                <IconBackdropButton
                   onClick={() => {
                     playClickSfx(settings);
-                    setSelectedMode('digital');
+                    sharedMultiplayerClient.connect();
                   }}
-                  className={`flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border-2 text-sm font-semibold cursor-pointer transition-colors ${
-                    selectedMode === 'digital'
-                      ? 'border-[#4D92BC] bg-[#E3F3FC] text-[#1D4866]'
-                      : 'border-[#D5B28C] bg-[#FFFDF8] text-[#6B4736] hover:border-[#BA7C4A]'
-                  }`}
+                  className="px-3.5 py-1.5 min-h-[32px] shrink-0"
+                  contentClassName="text-[11px] font-bold"
                 >
-                  <img src={UI_ICONS.recipes} alt="" aria-hidden="true" className="w-5 h-5 object-contain" />
-                  Digital
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSfx(settings);
-                    setSelectedMode('phygital');
-                  }}
-                  className={`flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border-2 text-sm font-semibold cursor-pointer transition-colors ${
-                    selectedMode === 'phygital'
-                      ? 'border-[#B87430] bg-[#FFEEC7] text-[#5B3110]'
-                      : 'border-[#D5B28C] bg-[#FFFDF8] text-[#6B4736] hover:border-[#BA7C4A]'
-                  }`}
-                >
-                  <img src={UI_ICONS.ar} alt="" aria-hidden="true" className="w-5 h-5 object-contain" />
-                  Phygital
-                </button>
-              </div>
-              <button
-                type="button"
-                data-testid="create-multiplayer-room"
-                disabled={wsStatus === 'connecting'}
-                onClick={() => {
-                  playClickSfx(settings);
-                  handleCreateRoom();
-                }}
-                className="w-full py-2.5 rounded-xl crayon-btn-primary text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
-              >
-                Create Room
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleJoinRoom}
-              className="rounded-xl crayon-card p-4 space-y-3"
-            >
-              <label
-                htmlFor="join-room-code"
-                className="block text-xs font-bold uppercase tracking-wider text-[#7A5138]"
-              >
-                Join Room by Code
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id="join-room-code"
-                  type="text"
-                  maxLength={12}
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder="Enter 6-letter code"
-                  className="flex-1 rounded-xl crayon-input px-3 py-2 font-mono text-sm uppercase tracking-widest"
-                />
-                <button
-                  type="submit"
-                  data-testid="join-multiplayer-room"
-                  className="px-5 py-2 rounded-xl border-2 border-[#3C7CA3] bg-[#8AD0F2] text-sm font-bold text-[#153952] hover:bg-[#9FD9F5] shadow-[0_2px_0_#3C7CA3] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  Join
-                </button>
-              </div>
-            </form>
-          </div>
-        ) : (
-          <div className="mt-6 space-y-4">
-            <div className="flex items-center justify-between rounded-xl border-2 border-[#C88844] bg-[#FFF2D3] px-4 py-3">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7A4B2B]">
-                  Room Code · {room.mode === 'phygital' ? 'Phygital AR' : 'Digital Tabletop'}
-                </p>
-                <p className="font-mono text-2xl font-bold tracking-widest text-[#382115]">
-                  {room.roomId}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyCode}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl crayon-btn-secondary text-xs font-bold cursor-pointer"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                {copied ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              {room.players.map((p) => (
-                <div
-                  key={p.uid}
-                  className="flex items-center justify-between rounded-xl crayon-card px-4 py-3"
-                >
-                  <div>
-                    <p className="font-display text-sm font-bold text-[#382115]">
-                      {p.displayName}
-                    </p>
-                    <p className="text-xs text-[#6B4736] capitalize">
-                      {p.role} {p.connected ? '· Connected' : '· Reconnecting'}
-                    </p>
-                  </div>
-                  <span
-                    className={`inline-flex items-center gap-1 text-xs font-bold ${
-                      p.ready ? 'text-[#1D6F4B]' : 'text-[#9A5518]'
-                    }`}
-                  >
-                    {p.ready && <CheckCircle2 className="w-4 h-4" />}
-                    {p.ready ? 'Ready' : 'Waiting'}
-                  </span>
-                </div>
-              ))}
-              {room.players.length < 2 && (
-                <div className="rounded-xl border-2 border-dashed border-[#CCA27A] bg-[#FFFDF7] px-4 py-3 text-xs text-[#6B4736]">
-                  Share the room code with your opponent to join slot 2.
-                </div>
+                  Reconnect
+                </IconBackdropButton>
               )}
             </div>
+          )}
 
-            <div className="flex items-center justify-between pt-2">
-              <button
-                type="button"
-                onClick={() => setRoom(null)}
-                className="px-4 py-2 rounded-xl crayon-btn-secondary text-sm font-semibold cursor-pointer"
-              >
-                Leave Room
-              </button>
-              <button
-                type="button"
-                data-testid="multiplayer-ready-btn"
+          <div className="space-y-4">
+            <p className="font-display text-xs font-extrabold uppercase tracking-wider text-[#7A441D]">
+              Host New Match
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <IconBackdropButton
+                tone={selectedMode === 'digital' ? 'sky' : 'muted'}
+                active={selectedMode === 'digital'}
                 onClick={() => {
                   playClickSfx(settings);
-                  handleToggleReady();
+                  setSelectedMode('digital');
                 }}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl crayon-btn-primary text-sm font-bold cursor-pointer"
+                className="py-3 px-4 min-h-[46px]"
+                contentClassName="text-sm font-semibold"
               >
-                <img src={UI_ICONS.battle} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
-                {room.players.find((p) => p.uid === user.uid)?.ready
-                  ? 'Ready'
-                  : 'Mark Ready'}
-              </button>
+                <img src={UI_ICONS.recipes} alt="" aria-hidden="true" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
+                Digital
+              </IconBackdropButton>
+              <IconBackdropButton
+                tone={selectedMode === 'phygital' ? 'gold' : 'muted'}
+                active={selectedMode === 'phygital'}
+                onClick={() => {
+                  playClickSfx(settings);
+                  setSelectedMode('phygital');
+                }}
+                className="py-3 px-4 min-h-[46px]"
+                contentClassName="text-sm font-semibold"
+              >
+                <img src={UI_ICONS.ar} alt="" aria-hidden="true" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
+                Phygital
+              </IconBackdropButton>
             </div>
+            <IconBackdropButton
+              data-testid="create-multiplayer-room"
+              tone="gold"
+              disabled={wsStatus === 'connecting'}
+              onClick={() => {
+                playClickSfx(settings);
+                handleCreateRoom();
+              }}
+              className="w-full py-3 min-h-[44px]"
+              contentClassName="text-sm font-bold"
+            >
+              Create Room
+            </IconBackdropButton>
           </div>
-        )}
 
-        {errorMsg && (
-          <p
-            role="alert"
-            className="rounded-xl border-2 border-[#D45B6E] bg-[#FFE8EC] px-3 py-2 text-xs font-medium text-[#7A1E2E]"
+          <form
+            onSubmit={handleJoinRoom}
+            className="pt-6 border-t border-[#DFB98C] space-y-3.5"
           >
-            {errorMsg}
-          </p>
-        )}
+            <label
+              htmlFor="join-room-code"
+              className="block font-display text-xs font-extrabold uppercase tracking-wider text-[#7A441D]"
+            >
+              Join Room by Code
+            </label>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <input
+                id="join-room-code"
+                type="text"
+                maxLength={12}
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                placeholder="Enter 6-letter code"
+                className="flex-1 min-h-[44px] rounded-xl crayon-input px-4 py-2.5 font-mono text-sm uppercase tracking-widest"
+              />
+              <IconBackdropButton
+                type="submit"
+                data-testid="join-multiplayer-room"
+                tone="sky"
+                className="px-6 py-2.5 min-h-[44px] shrink-0"
+                contentClassName="text-sm font-bold"
+              >
+                Join Room
+              </IconBackdropButton>
+            </div>
+          </form>
         </div>
-      </div>
-    </div>
+      ) : (
+        <div className="space-y-5">
+          <div className="flex items-center justify-between gap-4 rounded-2xl border-2 border-[#C88844] bg-[#FFF2D3] px-5 py-4">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7A4B2B]">
+                Room Code · {room.mode === 'phygital' ? 'Phygital AR' : 'Digital Tabletop'}
+              </p>
+              <p className="mt-1 font-mono text-2xl font-bold tracking-widest text-[#382115]">
+                {room.roomId}
+              </p>
+            </div>
+            <IconBackdropButton
+              onClick={handleCopyCode}
+              className="px-4 py-2.5 min-h-[40px] shrink-0"
+              contentClassName="text-xs font-bold"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              {copied ? 'Copied' : 'Copy'}
+            </IconBackdropButton>
+          </div>
+
+          <div className="space-y-3">
+            {room.players.map((p) => (
+              <div
+                key={p.uid}
+                className="flex items-center justify-between rounded-2xl crayon-card px-5 py-3.5"
+              >
+                <div>
+                  <p className="font-display text-sm font-bold text-[#382115]">
+                    {p.displayName}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#6B4736] capitalize">
+                    {p.role} {p.connected ? '· Connected' : '· Reconnecting'}
+                  </p>
+                </div>
+                <span
+                  className={`inline-flex items-center gap-1.5 text-xs font-bold ${
+                    p.ready ? 'text-[#1D6F4B]' : 'text-[#9A5518]'
+                  }`}
+                >
+                  {p.ready && <CheckCircle2 className="w-4 h-4" />}
+                  {p.ready ? 'Ready' : 'Waiting'}
+                </span>
+              </div>
+            ))}
+            {room.players.length < 2 && (
+              <div className="rounded-2xl border-2 border-dashed border-[#CCA27A] bg-[#FFFDF7] px-5 py-4 text-xs text-[#6B4736]">
+                Share the room code with your opponent to join slot 2.
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between pt-3 border-t border-[#DFB98C]">
+            <IconBackdropButton
+              onClick={() => setRoom(null)}
+              className="px-4 py-2.5 min-h-[42px]"
+              contentClassName="text-sm font-semibold"
+            >
+              Leave Room
+            </IconBackdropButton>
+            <IconBackdropButton
+              data-testid="multiplayer-ready-btn"
+              tone={room.players.find((p) => p.uid === user.uid)?.ready ? 'emerald' : 'gold'}
+              active={Boolean(room.players.find((p) => p.uid === user.uid)?.ready)}
+              onClick={() => {
+                playClickSfx(settings);
+                handleToggleReady();
+              }}
+              className="px-5 py-2.5 min-h-[42px]"
+              contentClassName="text-sm font-bold"
+            >
+              <img src={UI_ICONS.battle} alt="" aria-hidden="true" referrerPolicy="no-referrer" className="w-4 h-4 object-contain" />
+              {room.players.find((p) => p.uid === user.uid)?.ready
+                ? 'Ready'
+                : 'Mark Ready'}
+            </IconBackdropButton>
+          </div>
+        </div>
+      )}
+
+      {errorMsg && (
+        <p
+          role="alert"
+          className="rounded-xl border-2 border-[#D45B6E] bg-[#FFE8EC] px-3 py-2 text-xs font-medium text-[#7A1E2E]"
+        >
+          {errorMsg}
+        </p>
+      )}
+    </StorybookModal>
   );
 };

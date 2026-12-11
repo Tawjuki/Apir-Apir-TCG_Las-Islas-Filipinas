@@ -4,6 +4,7 @@ import { playClickSfx } from '../../game/audio';
 import type { GameSettings } from '../../game/types';
 import { UI_ICONS } from '../../game/uiIcons';
 import type { UnitAnimationState } from '../../game/units';
+import { IconBackdropButton } from '../IconBackdropButton';
 
 export type PrepCameraView = 'board' | 'deck';
 
@@ -17,12 +18,12 @@ interface PrepHeadTiltControlsProps {
 export const PrepHeadTiltControls: React.FC<PrepHeadTiltControlsProps> = ({
   prepCameraView,
   settings,
-  rightOffsetClass = 'right-5',
+  rightOffsetClass = 'right-4 sm:right-6',
   onChangeView,
 }) => (
   <div
     data-testid="prep-head-tilt-controls"
-    className={`fixed ${rightOffsetClass} top-1/2 -translate-y-1/2 z-20 pointer-events-auto flex flex-col gap-1.5 transition-[right] duration-150`}
+    className={`fixed ${rightOffsetClass} top-1/2 -translate-y-1/2 z-20 pointer-events-auto flex flex-col gap-2.5 transition-[right] duration-150`}
   >
     <button
       type="button"
@@ -104,51 +105,58 @@ export const MatchOutcomeModal: React.FC<MatchOutcomeModalProps> = ({
 }) => (
   <div
     role="dialog"
+    aria-modal="true"
     aria-label={outcome === 'victory' ? 'Victory' : 'Defeat'}
-    className="fixed inset-0 z-30 flex items-center justify-center bg-[#382115]/48 backdrop-blur-xs px-6"
+    className="fixed inset-0 z-30 flex items-center justify-center storybook-overlay-backdrop px-4"
   >
-    <div className="crayon-paper max-w-sm w-full p-6 rounded-3xl text-center space-y-4">
-      <div className="mx-auto w-14 h-14 rounded-2xl bg-[#FFF2D2] border-2 border-[#C29060] flex items-center justify-center">
-        <img
-          src={outcome === 'victory' ? UI_ICONS.tropeo : UI_ICONS.battle}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="w-9 h-9 object-contain"
-        />
+    <div className="storybook-overlay-panel max-w-md w-full overflow-hidden text-center">
+      <div className="storybook-overlay-header px-6 py-3.5 flex items-center justify-center gap-3">
+        <span className="w-8 h-8 rounded-lg bg-[#FFFDF5] border-2 border-[#8A4E24] flex items-center justify-center shrink-0">
+          <img
+            src={outcome === 'victory' ? UI_ICONS.tropeo : UI_ICONS.battle}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="w-5 h-5 object-contain"
+          />
+        </span>
+        <h2 className="font-display text-lg font-extrabold text-[#382115]">
+          {outcome === 'victory' ? 'West Sanctuary Prevails' : 'West Sanctuary Fallen'}
+        </h2>
       </div>
-      <p className="text-xs font-mono tabular-nums font-semibold text-[#7C5944]">
-        Round {round} · {builtCount} Buildings Constructed
-      </p>
-      <h2 className="font-display text-2xl font-extrabold text-[#382115]">
-        {outcome === 'victory' ? 'West Sanctuary Prevails' : 'West Sanctuary Fallen'}
-      </h2>
-      <p className="text-sm text-[#5C3A28]">
-        {outcome === 'victory'
-          ? 'All 5 enemy HP were depleted across the island clashes.'
-          : 'All 5 of your HP were lost against Systema forces.'}
-      </p>
-      <div className="flex items-center justify-center gap-3 pt-1">
-        <button
-          type="button"
-          onClick={() => {
-            playClickSfx(settings);
-            onPlayAgain();
-          }}
-          className="crayon-btn-primary px-5 py-2.5 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap"
-        >
-          Play Again
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            playClickSfx(settings);
-            onMenu();
-          }}
-          className="crayon-btn-secondary px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap"
-        >
-          Menu
-        </button>
+      <div className="storybook-lined-paper p-6 space-y-5">
+        <p className="text-xs font-mono tabular-nums font-semibold text-[#7C5944]">
+          Round {round} · {builtCount} Buildings Constructed
+        </p>
+        <p className="text-sm text-[#5C3A28] leading-relaxed">
+          {outcome === 'victory'
+            ? 'All 5 enemy HP were depleted across the island clashes.'
+            : 'All 5 of your HP were lost against Systema forces.'}
+        </p>
+        <div className="flex items-center justify-center gap-3.5 pt-2">
+          <IconBackdropButton
+            tone="gold"
+            onClick={() => {
+              playClickSfx(settings);
+              onPlayAgain();
+            }}
+            className="px-5 py-2.5 min-h-[42px]"
+            contentClassName="text-sm font-bold"
+          >
+            Play Again
+          </IconBackdropButton>
+          <IconBackdropButton
+            tone="muted"
+            onClick={() => {
+              playClickSfx(settings);
+              onMenu();
+            }}
+            className="px-5 py-2.5 min-h-[42px]"
+            contentClassName="text-sm font-bold"
+          >
+            Menu
+          </IconBackdropButton>
+        </div>
       </div>
     </div>
   </div>
@@ -187,60 +195,54 @@ export const UnitInspectControlsBar: React.FC<UnitInspectControlsBarProps> = ({
   onSetAnim,
   onToggleEyes,
 }) => (
-  <div className="crayon-hud fixed bottom-5 left-1/2 -translate-x-1/2 max-w-[calc(100vw-24px)] z-10 pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3.5 py-2 rounded-2xl">
+  <div className="fixed bottom-5 left-1/2 -translate-x-1/2 max-w-[calc(100vw-24px)] z-10 pointer-events-auto flex flex-wrap items-center justify-center gap-2">
     {inspectedName && (
-      <>
-        <span className="px-2 py-1 text-xs font-display font-extrabold tracking-wide text-[#8A4524] whitespace-nowrap">
+      <div className="flex items-center gap-2 px-1">
+        <span className="text-xs sm:text-sm font-display font-extrabold tracking-wide text-[#FFFDF5] [text-shadow:0_1.5px_3px_rgba(24,10,4,0.98)] whitespace-nowrap">
           {inspectedName}
         </span>
         {inspectedEquippedLabel && (
-          <span className="px-2.5 py-0.5 rounded-lg bg-[#FFF0CC] border border-[#D4A853] text-[11px] font-bold text-[#5C3A28] whitespace-nowrap">
-            {inspectedEquippedLabel}
+          <span className="text-[11px] font-bold text-[#FFE48A] [text-shadow:0_1.5px_2px_rgba(24,10,4,0.98)] whitespace-nowrap">
+            · {inspectedEquippedLabel}
           </span>
         )}
-        <div className="w-px h-5 bg-[#D4B68C] mx-0.5" />
-      </>
+      </div>
     )}
     {(['front', 'side', 'back'] as const).map((preset) => (
-      <button
+      <IconBackdropButton
         key={preset}
-        type="button"
         tabIndex={-1}
         onClick={(e) => {
           e.currentTarget.blur();
           playClickSfx(settings);
           onSetAngle(preset);
         }}
-        className="px-3.5 py-1.5 rounded-xl bg-[#FFFDF5] border-2 border-[#D4B68C] text-xs font-bold uppercase tracking-wide text-[#382115] hover:border-[#A55734] hover:bg-[#FFF0CC] transition-colors cursor-pointer"
+        className="px-3.5 py-1.5 min-h-[34px]"
+        contentClassName="text-xs font-bold uppercase tracking-wide"
       >
         {preset}
-      </button>
+      </IconBackdropButton>
     ))}
-    <div className="w-px h-5 bg-[#D4B68C] mx-0.5" />
     {isArticulatedSelected ? (
-      <div className="inline-flex items-center gap-1">
+      <div className="inline-flex flex-wrap items-center justify-center gap-1.5">
         {INSPECT_ANIM_BUTTONS.map(({ id, label, iconSrc, Icon, combatOnly }) => {
           const disabled = combatOnly && !supportsSelectedCombat;
           const active = inspectAnimState === id && !disabled;
           return (
-            <button
+            <IconBackdropButton
               key={id}
-              type="button"
               tabIndex={-1}
               disabled={disabled}
+              tone={active ? 'gold' : 'muted'}
+              active={active}
               onClick={(e) => {
                 e.currentTarget.blur();
                 if (disabled) return;
                 playClickSfx(settings);
                 onSetAnim(id);
               }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border-2 text-xs font-bold transition-colors whitespace-nowrap ${
-                disabled
-                  ? 'border-transparent text-[#A8927B] cursor-not-allowed opacity-60'
-                  : active
-                    ? 'bg-[#F6BA49] border-[#A55734] text-[#331B0E] cursor-pointer shadow-[0_2px_0_#A55734]'
-                    : 'bg-[#FFFDF5] border-[#D4B68C] text-[#382115] hover:border-[#A55734] cursor-pointer'
-              }`}
+              className="px-3 py-1.5 min-h-[34px]"
+              contentClassName="text-xs font-bold"
             >
               {iconSrc ? (
                 <img
@@ -254,27 +256,25 @@ export const UnitInspectControlsBar: React.FC<UnitInspectControlsBarProps> = ({
                 <Icon className="w-3.5 h-3.5" />
               ) : null}
               {label}
-            </button>
+            </IconBackdropButton>
           );
         })}
       </div>
     ) : (
-      <button
-        type="button"
+      <IconBackdropButton
         tabIndex={-1}
+        tone={eyesClosed ? 'gold' : 'default'}
+        active={eyesClosed}
         onClick={(e) => {
           e.currentTarget.blur();
           playClickSfx(settings);
           onToggleEyes();
         }}
-        className={`px-3.5 py-1.5 rounded-xl border-2 text-xs font-bold uppercase tracking-wide transition-colors cursor-pointer whitespace-nowrap ${
-          eyesClosed
-            ? 'bg-[#F6BA49] border-[#A55734] text-[#331B0E]'
-            : 'bg-[#FFFDF5] border-[#D4B68C] text-[#382115] hover:border-[#A55734]'
-        }`}
+        className="px-3.5 py-1.5 min-h-[34px]"
+        contentClassName="text-xs font-bold uppercase tracking-wide"
       >
         {eyesClosed ? 'Open Eyes' : 'Close Eyes'}
-      </button>
+      </IconBackdropButton>
     )}
   </div>
 );

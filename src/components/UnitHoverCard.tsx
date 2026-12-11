@@ -4,6 +4,7 @@ import { toCssHex } from '../game/battleCardMeta';
 import { getEquipmentDefinition, type EquipmentCardId } from '../game/equipment';
 import { UI_ICONS } from '../game/uiIcons';
 import type { UnitTacticalProfile } from '../game/unitTacticalCodex';
+import { IconBackdropButton } from './IconBackdropButton';
 
 interface UnitHoverCardProps {
   profile: UnitTacticalProfile;
@@ -113,10 +114,10 @@ export const UnitHoverCard: React.FC<UnitHoverCardProps> = ({
       className={`${
         mode === 'floating' && anchorPoint
           ? 'fixed z-20'
-          : 'fixed top-20 right-5 z-20 w-[356px] max-w-[calc(100vw-32px)]'
+          : 'fixed top-24 right-4 sm:right-6 z-20 w-[364px] max-w-[calc(100vw-32px)]'
       } ${
         mode === 'dock' || pinned ? 'pointer-events-auto' : 'pointer-events-none'
-      } crayon-paper rounded-2xl text-[#382115] overflow-hidden max-h-[calc(100vh-256px)] overflow-y-auto transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)]`}
+      } crayon-paper rounded-2xl text-[#382115] overflow-hidden max-h-[calc(100dvh-224px)] overflow-y-auto transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)]`}
     >
       {/* Top crayon color stripe */}
       <div
@@ -125,7 +126,7 @@ export const UnitHoverCard: React.FC<UnitHoverCardProps> = ({
         style={{ backgroundColor: accentColor }}
       />
 
-      <div className="p-4 space-y-3.5">
+      <div className="p-5 space-y-4">
         {/* Header: Unboxed typographic metadata + Display title */}
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -166,14 +167,14 @@ export const UnitHoverCard: React.FC<UnitHoverCardProps> = ({
           </div>
 
           {pinned && onClose && (
-            <button
-              type="button"
+            <IconBackdropButton
+              variant="circle"
               onClick={onClose}
               aria-label="Close tactical unit card"
-              className="w-8 h-8 flex items-center justify-center rounded-xl border-2 border-[#C29060] bg-[#FFF4DC] text-[#5C3A28] hover:text-[#382115] hover:border-[#A55734] transition-colors cursor-pointer shrink-0"
+              className="w-8 h-8 shrink-0"
             >
               <X className="w-4 h-4" />
-            </button>
+            </IconBackdropButton>
           )}
         </header>
 
@@ -225,7 +226,7 @@ export const UnitHoverCard: React.FC<UnitHoverCardProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+            <div className="grid grid-cols-2 gap-x-5 gap-y-3">
               {statItems.map((stat) => (
                 <div key={stat.label} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
@@ -308,7 +309,7 @@ export const UnitHoverCard: React.FC<UnitHoverCardProps> = ({
             />
             Abilities
           </h4>
-          <ul className="space-y-2">
+          <ul className="space-y-2.5">
             {profile.abilities.map((ab) => (
               <li key={ab.name} className="space-y-0.5">
                 <div className="flex items-baseline justify-between gap-2">

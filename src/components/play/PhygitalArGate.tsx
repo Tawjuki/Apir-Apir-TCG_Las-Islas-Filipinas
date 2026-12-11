@@ -22,6 +22,9 @@ import type { CameraResolutionPreset } from '../../game/cameraStream';
 import type { GameSettings } from '../../game/types';
 import { UI_ICONS } from '../../game/uiIcons';
 import { ArucoSvgGraphic } from '../ArucoMarkersView';
+import { HudNotebookPanel } from '../HudNotebookPanel';
+import { IconBackdropButton } from '../IconBackdropButton';
+import { StorybookModal } from '../StorybookUi';
 
 export interface ArucoMarkersDialogProps {
   open: boolean;
@@ -77,89 +80,69 @@ export const ArucoMarkersDialog: React.FC<ArucoMarkersDialogProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Printable ArUco Corner Markers"
-      className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-center bg-[#382115]/48 backdrop-blur-xs p-4"
-    >
-      <div className="crayon-paper w-full max-w-2xl rounded-3xl p-5 text-[#382115] space-y-4">
-        <div className="flex items-center justify-between gap-3 border-b border-[#E6CFAF] pb-3">
-          <div className="flex items-center gap-2.5">
-            <img
-              src={UI_ICONS.qr}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="w-7 h-7 object-contain"
-            />
-            <h2 className="font-display text-lg font-extrabold text-[#382115]">
-              ArUco Markers
-            </h2>
-          </div>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={() => {
-              playClickSfx(settings);
-              onClose();
-            }}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#C29060] bg-[#FFFDF5] text-[#5C3A28] hover:border-[#A55734] hover:text-[#382115] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {BOARD_CORNER_MARKERS.map((marker) => (
-            <div
-              key={marker.id}
-              className="crayon-card rounded-2xl p-3 text-center space-y-2"
-            >
-              {/* Pure white & black ArUco fiducial box preserved for physical scanning */}
-              <div className="mx-auto w-24 h-24 rounded-lg bg-white border border-[#D4B68C] p-1.5">
-                <ArucoSvgGraphic spec={marker} className="w-full h-full block" />
-              </div>
-              <div className="text-xs font-mono font-bold text-[#8A4524]">
-                {marker.shortCode}
-              </div>
-              <div className="text-[11px] font-medium text-[#5C3A28]">{marker.label}</div>
-            </div>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E6CFAF]">
+    <StorybookModal
+      title="ArUco Markers"
+      iconSrc={UI_ICONS.qr}
+      size="2xl"
+      zIndexClass="z-50"
+      closeIcon="close"
+      closeLabel="Close"
+      containerClassName="pointer-events-auto"
+      settings={settings}
+      onClose={onClose}
+      footer={
+        <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <span className="text-xs font-semibold text-[#7A401F]">{downloadNote ?? ''}</span>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
+            <IconBackdropButton
               onClick={handleDownloadSvgSheet}
-              className="crayon-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3.5 py-2 min-h-[38px] shrink-0"
+              contentClassName="text-xs font-bold"
             >
               <FileCode2 className="w-3.5 h-3.5" />
               SVG
-            </button>
-            <button
-              type="button"
+            </IconBackdropButton>
+            <IconBackdropButton
+              tone="gold"
               onClick={() => void handleDownloadPngSheet()}
-              className="crayon-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+              className="px-4 py-2 min-h-[38px] shrink-0"
+              contentClassName="text-xs font-bold"
             >
               <Download className="w-3.5 h-3.5" />
               PNG
-            </button>
-            <button
-              type="button"
+            </IconBackdropButton>
+            <IconBackdropButton
               data-testid="dialog-download-card-aruco-pdf-btn"
+              tone="emerald"
               onClick={handleDownloadCardPdf}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl border-2 border-[#3C8E67] bg-[#BEEFD9] text-xs font-bold text-[#154830] hover:bg-[#A5E5C8] cursor-pointer whitespace-nowrap shrink-0"
+              className="px-4 py-2 min-h-[38px] shrink-0"
+              contentClassName="text-xs font-bold"
             >
               <FileDown className="w-3.5 h-3.5" />
-              Download PDF
-            </button>
+              Download PDF (30 Cards)
+            </IconBackdropButton>
           </div>
         </div>
+      }
+    >
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {BOARD_CORNER_MARKERS.map((marker) => (
+          <div
+            key={marker.id}
+            className="crayon-card rounded-2xl p-4 text-center space-y-2.5"
+          >
+            {/* Pure white & black ArUco fiducial box preserved for physical scanning */}
+            <div className="mx-auto w-24 h-24 rounded-lg bg-white border border-[#D4B68C] p-1.5">
+              <ArucoSvgGraphic spec={marker} className="w-full h-full block" />
+            </div>
+            <div className="text-xs font-mono font-bold text-[#8A4524]">
+              {marker.shortCode}
+            </div>
+            <div className="text-[11px] font-medium text-[#5C3A28]">{marker.label}</div>
+          </div>
+        ))}
       </div>
-    </div>
+    </StorybookModal>
   );
 };
 
@@ -217,42 +200,54 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [boardConfigOpen, setBoardConfigOpen] = useState(false);
 
+  useEffect(() => {
+    if (!boardConfigOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setBoardConfigOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [boardConfigOpen]);
+
   const detectedSet = new Set(detectedMarkerIds);
 
   return (
     <div
       data-testid="phygital-ar-gate"
       aria-label="Phygital Camera and ArUco Scan Gate"
-      className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-3 sm:p-4 text-[#382115]"
+      className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-4 sm:p-5 text-[#382115]"
     >
-      {/* Sleek Single-Row Top Overlay */}
-      <header className="crayon-hud pointer-events-auto flex flex-wrap items-center justify-between gap-3 rounded-2xl px-3.5 py-2">
+      {/* Sleek Single-Row Top Overlay (unboxed icons + crisp floating text) */}
+      <header className="pointer-events-auto flex flex-wrap items-center justify-between gap-4 px-1 py-1">
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
+          <IconBackdropButton
             data-testid="phygital-gate-back"
             onClick={() => {
               playClickSfx(settings);
               onBack();
             }}
-            className="crayon-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="px-3.5 py-1.5 min-h-[36px] shrink-0"
+            contentClassName="text-xs sm:text-sm font-bold"
           >
             <ArrowLeft className="w-4 h-4" />
             Menu
-          </button>
+          </IconBackdropButton>
 
-          <div className="flex items-center gap-2.5 min-w-0 text-xs sm:text-sm">
+          <div className="flex items-center gap-2.5 min-w-0 text-xs sm:text-sm [text-shadow:0_1.5px_3px_rgba(12,6,2,0.98)]">
             <img
               src={UI_ICONS.arQr}
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="w-5 h-5 object-contain shrink-0"
+              className="w-5 h-5 object-contain shrink-0 drop-shadow"
             />
-            <span className="font-display font-extrabold text-[#382115] whitespace-nowrap">
+            <span className="font-display font-extrabold text-[#FFFDF5] whitespace-nowrap">
               ArUco Scan
             </span>
-            <span aria-hidden="true" className="text-[#BA7C4A] hidden sm:inline">
+            <span aria-hidden="true" className="text-[#F6BA49] hidden sm:inline">
               ·
             </span>
             <div className="hidden sm:flex items-center gap-2 font-mono tabular-nums text-xs">
@@ -261,14 +256,14 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
                 return (
                   <React.Fragment key={m.id}>
                     {idx > 0 && (
-                      <span aria-hidden="true" className="text-[#BA7C4A]">
+                      <span aria-hidden="true" className="text-[#E6C596]">
                         /
                       </span>
                     )}
                     <span
                       data-testid={`aruco-status-${m.id}`}
                       className={`inline-flex items-center gap-1 whitespace-nowrap ${
-                        found ? 'text-[#1B6B46] font-bold' : 'text-[#7C5944]'
+                        found ? 'text-[#8FF2B8] font-bold' : 'text-[#FFF6E5]/85 font-semibold'
                       }`}
                     >
                       {found && <Check className="w-3 h-3 shrink-0" />}
@@ -280,10 +275,10 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
             </div>
             {cameraActive && videoDimsLabel && (
               <>
-                <span aria-hidden="true" className="text-[#BA7C4A] hidden md:inline">
+                <span aria-hidden="true" className="text-[#F6BA49] hidden md:inline">
                   ·
                 </span>
-                <span className="hidden md:inline font-mono tabular-nums text-xs font-semibold text-[#6B4736]">
+                <span className="hidden md:inline font-mono tabular-nums text-xs font-semibold text-[#FFFDF5]">
                   {videoDimsLabel}
                 </span>
               </>
@@ -292,14 +287,14 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
+          <IconBackdropButton
             data-testid="phygital-gate-show-markers"
             onClick={() => {
               playClickSfx(settings);
               setSheetOpen(true);
             }}
-            className="crayon-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="px-3.5 py-1.5 min-h-[36px] shrink-0"
+            contentClassName="text-xs font-bold"
           >
             <img
               src={UI_ICONS.qr}
@@ -309,32 +304,34 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
               className="w-4 h-4 object-contain"
             />
             Markers
-          </button>
+          </IconBackdropButton>
 
           {cameraActive ? (
-            <button
-              type="button"
+            <IconBackdropButton
               disabled={cameraBusy}
               data-testid="phygital-gate-camera-toggle"
+              tone="danger"
               onClick={() => {
                 playClickSfx(settings);
                 onStopCamera();
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl border-2 border-[#C74759] bg-[#FFE6EA] text-xs font-bold text-[#7D1D2B] hover:bg-[#FFD4DB] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="px-4 py-1.5 min-h-[36px] shrink-0"
+              contentClassName="text-xs font-bold"
             >
               <CameraOff className="w-3.5 h-3.5" />
               Stop
-            </button>
+            </IconBackdropButton>
           ) : (
-            <button
-              type="button"
+            <IconBackdropButton
               disabled={cameraBusy}
               data-testid="phygital-gate-camera-toggle"
+              tone="gold"
               onClick={() => {
                 playClickSfx(settings);
                 onStartCamera();
               }}
-              className="crayon-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="px-4 py-1.5 min-h-[36px] shrink-0"
+              contentClassName="text-xs font-extrabold"
             >
               <img
                 src={UI_ICONS.ar}
@@ -344,7 +341,7 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
                 className="w-4 h-4 object-contain"
               />
               {cameraBusy ? 'Starting...' : 'Camera'}
-            </button>
+            </IconBackdropButton>
           )}
         </div>
       </header>
@@ -354,19 +351,19 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
         <div
           role="status"
           data-testid="aruco-calibration-status"
-          className={`pointer-events-auto mx-auto max-w-lg rounded-2xl border-2 px-4 py-2 text-center text-xs shadow-lg ${
+          className={`pointer-events-auto mx-auto max-w-lg px-4 py-1.5 text-center text-xs [text-shadow:0_1.5px_3px_rgba(12,6,2,0.98)] ${
             calibrationProgress.hasError
-              ? 'border-[#C74759] bg-[#FFE6EA]/96 text-[#7D1D2B]'
+              ? 'text-[#FFB8C2]'
               : calibrationProgress.status === 'calibrating'
-                ? 'border-[#4EA87E] bg-[#DFF6EA]/96 text-[#164A32]'
-                : 'crayon-hud text-[#382115]'
+                ? 'text-[#9FF5C5]'
+                : 'text-[#FFFDF5]'
           }`}
         >
-          <p className="font-semibold">{calibrationProgress.statusMessage}</p>
+          <p className="font-bold">{calibrationProgress.statusMessage}</p>
           {calibrationProgress.status === 'calibrating' && (
-            <div className="mt-1.5 h-1.5 w-48 mx-auto rounded-full bg-[#BEEFD9] border border-[#4EA87E] overflow-hidden">
+            <div className="mt-1.5 h-1.5 w-48 mx-auto rounded-full bg-black/45 overflow-hidden">
               <div
-                className="h-full rounded-full bg-[#2E8F61] transition-[width] duration-100"
+                className="h-full rounded-full bg-[#4EE092] transition-[width] duration-100"
                 style={{
                   width: `${Math.min(
                     100,
@@ -383,7 +380,11 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
 
       {/* Center Action Prompt — shown ONLY while camera is off */}
       {!cameraActive && (
-        <div className="crayon-paper pointer-events-auto mx-auto w-full max-w-sm rounded-3xl p-6 text-center space-y-4">
+        <HudNotebookPanel
+          variant="hud2"
+          className="pointer-events-auto mx-auto w-full max-w-md"
+          contentClassName="p-7 text-center space-y-5"
+        >
           <img
             src={UI_ICONS.arQr}
             alt=""
@@ -399,22 +400,23 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
             <div
               role="status"
               data-testid="phygital-gate-camera-error"
-              className="flex items-start gap-2 rounded-xl border-2 border-[#C74759] bg-[#FFE6EA] px-3 py-2 text-left text-xs font-medium text-[#7D1D2B]"
+              className="flex items-start gap-2 px-2 py-1 text-left text-xs font-bold text-[#8E2233]"
             >
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#B93346]" />
               <span>{cameraError}</span>
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
-            <button
-              type="button"
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <IconBackdropButton
               disabled={cameraBusy}
+              tone="gold"
               onClick={() => {
                 playClickSfx(settings);
                 onStartCamera();
               }}
-              className="crayon-btn-primary inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[42px] rounded-xl text-sm font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="px-6 py-2.5 min-h-[42px] shrink-0"
+              contentClassName="text-sm font-extrabold"
             >
               <img
                 src={UI_ICONS.ar}
@@ -424,14 +426,14 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
                 className="w-4 h-4 object-contain"
               />
               {cameraBusy ? 'Starting...' : 'Camera'}
-            </button>
-            <button
-              type="button"
+            </IconBackdropButton>
+            <IconBackdropButton
               onClick={() => {
                 playClickSfx(settings);
                 setSheetOpen(true);
               }}
-              className="crayon-btn-secondary inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-xl text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-5 py-2.5 min-h-[42px] shrink-0"
+              contentClassName="text-sm font-bold"
             >
               <img
                 src={UI_ICONS.qr}
@@ -441,9 +443,9 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
                 className="w-4 h-4 object-contain"
               />
               Markers
-            </button>
+            </IconBackdropButton>
           </div>
-        </div>
+        </HudNotebookPanel>
       )}
 
       {/* Slim Bottom Camera & Mode Strip */}
@@ -451,34 +453,35 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
         {cameraActive && greenSignalDetected && (
           <div
             role="status"
-            className="crayon-hud pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-xl border-2 border-[#C98636] px-3 py-1.5 text-xs font-semibold text-[#6B3B10]"
+            className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5 px-2 py-1 text-xs font-bold text-[#FFE999] [text-shadow:0_1.5px_3px_rgba(12,6,2,0.98)]"
           >
             <span>Green frame</span>
-            <button
-              type="button"
+            <IconBackdropButton
               onClick={() => {
                 playClickSfx(settings);
                 onChangePreset('vga');
                 onStartCamera(selectedDeviceId, 'vga');
               }}
-              className="px-2 py-0.5 rounded-lg border-2 border-[#C98636] bg-[#FFF1D2] text-[11px] font-bold text-[#6B3B10] hover:border-[#A55734] cursor-pointer whitespace-nowrap"
+              className="px-3 py-1 min-h-[28px]"
+              contentClassName="text-[11px] font-bold"
             >
               640×480
-            </button>
-            <button
-              type="button"
+            </IconBackdropButton>
+            <IconBackdropButton
+              tone="emerald"
               onClick={() => {
                 playClickSfx(settings);
                 if (!canvasMirror) onToggleCanvasMirror();
               }}
-              className="px-2 py-0.5 rounded-lg border-2 border-[#3C8E67] bg-[#DFF6EA] text-[11px] font-bold text-[#154830] hover:bg-[#C6EDD9] cursor-pointer whitespace-nowrap"
+              className="px-3 py-1 min-h-[28px]"
+              contentClassName="text-[11px] font-bold"
             >
-              Canvas Fix
-            </button>
+              Safe Canvas
+            </IconBackdropButton>
           </div>
         )}
 
-        <footer className="crayon-hud pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl px-3 py-1.5">
+        <footer className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5 px-2 py-1">
           {cameraDevices.length > 0 && (
             <select
               aria-label="Camera device"
@@ -501,7 +504,7 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
             </select>
           )}
 
-          <div className="inline-flex items-center rounded-xl border-2 border-[#D4B68C] bg-[#FFFDF5] p-0.5">
+          <div className="inline-flex items-center gap-1">
             {(
               [
                 { id: 'native', label: 'Native' },
@@ -509,9 +512,10 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
                 { id: 'hd', label: '720p' },
               ] as const
             ).map((opt) => (
-              <button
+              <IconBackdropButton
                 key={opt.id}
-                type="button"
+                tone={resolutionPreset === opt.id ? 'gold' : 'muted'}
+                active={resolutionPreset === opt.id}
                 onClick={() => {
                   playClickSfx(settings);
                   onChangePreset(opt.id);
@@ -519,95 +523,84 @@ export const PhygitalArGate: React.FC<PhygitalArGateProps> = ({
                     onStartCamera(selectedDeviceId, opt.id);
                   }
                 }}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                  resolutionPreset === opt.id
-                    ? 'bg-[#F6BA49] text-[#331B0E]'
-                    : 'text-[#5C3A28] hover:text-[#382115]'
-                }`}
+                className="px-2.5 py-1 min-h-[30px] shrink-0"
+                contentClassName="text-[11px] font-bold"
               >
                 {opt.label}
-              </button>
+              </IconBackdropButton>
             ))}
           </div>
 
-          <button
-            type="button"
+          <IconBackdropButton
+            tone={canvasMirror ? 'emerald' : 'muted'}
+            active={canvasMirror}
             onClick={() => {
               playClickSfx(settings);
               onToggleCanvasMirror();
             }}
-            className={`px-2.5 py-1 rounded-xl border-2 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-              canvasMirror
-                ? 'border-[#3C8E67] bg-[#DFF6EA] text-[#154830]'
-                : 'border-[#D4B68C] bg-[#FFFDF5] text-[#5C3A28] hover:text-[#382115]'
-            }`}
+            className="px-3 py-1 min-h-[30px] shrink-0"
+            contentClassName="text-[11px] font-bold"
           >
-            {canvasMirror ? 'Canvas On' : 'Canvas Fix'}
-          </button>
+            {canvasMirror ? 'Safe Canvas: On' : 'Safe Canvas'}
+          </IconBackdropButton>
 
-          <div className="inline-flex items-center rounded-xl border-2 border-[#D4B68C] bg-[#FFFDF5] p-0.5">
-            <button
-              type="button"
+          <div className="inline-flex items-center gap-1">
+            <IconBackdropButton
               data-testid="aruco-mode-four-corner"
+              tone={arucoZoneMode === 'four_corner' ? 'gold' : 'muted'}
+              active={arucoZoneMode === 'four_corner'}
               onClick={() => {
                 playClickSfx(settings);
                 onChangeArucoMode('four_corner');
               }}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                arucoZoneMode === 'four_corner'
-                  ? 'bg-[#F6BA49] text-[#331B0E]'
-                  : 'text-[#5C3A28] hover:text-[#382115]'
-              }`}
+              className="px-3 py-1 min-h-[30px] shrink-0"
+              contentClassName="text-[11px] font-bold"
             >
               4-Corner
-            </button>
-            <button
-              type="button"
+            </IconBackdropButton>
+            <IconBackdropButton
               data-testid="aruco-mode-single-marker"
+              tone={arucoZoneMode === 'single_marker' ? 'gold' : 'muted'}
+              active={arucoZoneMode === 'single_marker'}
               onClick={() => {
                 playClickSfx(settings);
                 onChangeArucoMode('single_marker');
               }}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                arucoZoneMode === 'single_marker'
-                  ? 'bg-[#F6BA49] text-[#331B0E]'
-                  : 'text-[#5C3A28] hover:text-[#382115]'
-              }`}
+              className="px-3 py-1 min-h-[30px] shrink-0"
+              contentClassName="text-[11px] font-bold"
             >
               Single
-            </button>
+            </IconBackdropButton>
           </div>
 
           {boardConfig && onUpdateBoardConfig && (
             <div className="relative">
-              <button
-                type="button"
+              <IconBackdropButton
                 data-testid="board-size-config-btn"
+                tone={boardConfigOpen ? 'gold' : 'default'}
+                active={boardConfigOpen}
                 onClick={() => {
                   playClickSfx(settings);
                   setBoardConfigOpen((prev) => !prev);
                 }}
-                className={`px-2.5 py-1 rounded-xl border-2 text-[11px] font-mono tabular-nums font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                  boardConfigOpen
-                    ? 'border-[#A55734] bg-[#FFF0CC] text-[#382115]'
-                    : 'border-[#D4B68C] bg-[#FFFDF5] text-[#5C3A28] hover:text-[#382115]'
-                }`}
+                className="px-3 py-1 min-h-[30px] shrink-0"
+                contentClassName="text-[11px] font-mono tabular-nums font-bold"
               >
                 {boardConfig.widthInches}×{boardConfig.heightInches}&quot;
-              </button>
+              </IconBackdropButton>
 
               {boardConfigOpen && (
-                <div className="crayon-paper absolute bottom-full right-0 mb-2 w-60 rounded-2xl p-3 space-y-2.5 text-xs">
+                <div className="crayon-paper absolute bottom-full right-0 mb-2.5 w-68 rounded-2xl p-4 space-y-3.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-[#382115]">Physical Board</span>
-                    <button
-                      type="button"
+                    <IconBackdropButton
+                      variant="circle"
                       aria-label="Close board dimensions"
                       onClick={() => setBoardConfigOpen(false)}
-                      className="text-[#6B4736] hover:text-[#382115] cursor-pointer"
+                      className="w-6 h-6"
                     >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                      <X className="w-3 h-3" />
+                    </IconBackdropButton>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1">

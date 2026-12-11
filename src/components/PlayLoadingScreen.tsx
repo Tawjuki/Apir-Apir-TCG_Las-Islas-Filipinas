@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { UI_ICONS } from '../game/uiIcons';
+import { IconBackdropButton } from './IconBackdropButton';
 
 interface PlayLoadingScreenProps {
   visible: boolean;
@@ -42,15 +43,15 @@ export const PlayLoadingScreen: React.FC<PlayLoadingScreenProps> = ({
       />
 
       {/* Top Navigation */}
-      <header className="relative z-10 flex items-center justify-between p-5">
-        <button
-          type="button"
+      <header className="relative z-10 flex items-center justify-between p-3.5 sm:p-5">
+        <IconBackdropButton
           onClick={onBack}
-          className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl crayon-hud text-sm font-semibold text-[#382115] hover:bg-[#FFEFCA] transition-colors cursor-pointer"
+          className="px-4 py-2 min-h-[40px]"
+          contentClassName="text-xs font-extrabold"
         >
           <ArrowLeft className="w-4 h-4" />
           Back to Menu
-        </button>
+        </IconBackdropButton>
       </header>
 
       {/* Center Emblem */}

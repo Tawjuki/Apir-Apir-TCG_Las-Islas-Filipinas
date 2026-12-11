@@ -178,6 +178,7 @@ import {
   resolveTargetIslandColForSlot,
 } from '../game/playBattleGeometryHelpers';
 import { ArucoSvgGraphic } from './ArucoMarkersView';
+import { IconBackdropButton } from './IconBackdropButton';
 import { PlayLoadingScreen } from './PlayLoadingScreen';
 import {
   BattleCloudTransition,
@@ -6804,10 +6805,10 @@ export const PlayView: React.FC<PlayViewProps> = ({
         {draggingHandCard && (
           <div
             aria-hidden="true"
-            className="crayon-hud fixed z-40 pointer-events-none translate-x-6 translate-y-6 px-3 py-1 rounded-xl border-2 border-[#A55734] text-left"
+            className="fixed z-40 pointer-events-none translate-x-6 translate-y-6 text-left"
             style={{ left: draggingHandCard.x, top: draggingHandCard.y }}
           >
-            <p className="font-display text-[11px] font-extrabold text-[#382115] leading-tight">
+            <p className="font-display text-xs font-extrabold text-[#FFFDF5] [text-shadow:0_1.5px_3px_rgba(12,6,2,0.98)] leading-tight whitespace-nowrap">
               {getBattleCardDisplayName(draggingHandCard.unitId)}
             </p>
           </div>
@@ -6823,13 +6824,14 @@ export const PlayView: React.FC<PlayViewProps> = ({
             <p className="text-sm text-[#5C3A28]">
               WebGL rendering was interrupted in this browser context.
             </p>
-            <button
-              type="button"
+            <IconBackdropButton
+              tone="gold"
               onClick={onBack}
-              className="crayon-btn-primary px-5 py-2.5 rounded-xl text-sm font-bold cursor-pointer"
+              className="px-6 py-2.5 min-h-[42px]"
+              contentClassName="text-sm font-bold"
             >
               Return to Menu
-            </button>
+            </IconBackdropButton>
           </div>
         </div>
       )}
@@ -6837,10 +6839,10 @@ export const PlayView: React.FC<PlayViewProps> = ({
       {/* Digital Mode Perimeter HUD & Controls (used in Digital Mode and Fullscreen Phygital Battle) */}
       {showDigitalHud && (
         <>
-          <div className="fixed inset-0 pointer-events-none z-10 flex items-start justify-between p-4 sm:p-5 gap-3">
+          <div className="fixed inset-0 pointer-events-none z-10 flex flex-wrap lg:flex-nowrap items-start justify-between p-3 sm:p-5 lg:p-6 gap-3 sm:gap-4">
             {/* Upper-Left Corner: Player 5-HP Crafting Icons + Back Button */}
-            <div className="flex flex-col items-start gap-2 shrink-0">
-              <div className="flex items-center gap-2.5">
+            <div className="order-1 flex flex-col items-start gap-2 shrink-0">
+              <div className="flex items-center gap-2 sm:gap-2.5">
                 <button
                   type="button"
                   tabIndex={-1}
@@ -6898,27 +6900,29 @@ export const PlayView: React.FC<PlayViewProps> = ({
               )}
             </div>
 
-            <PlayBattleHud
-              battleHud={battleHud}
-              battlePaused={battlePaused}
-              inspectingCharacter={inspectingCharacter}
-              shopOpen={shopOpen}
-              settings={settings}
-              portraitUrls={portraitUrlsRef.current}
-              armedMythicSkill={armedMythicSkill}
-              onFinishPlayerPrep={() => finishPlayerPrepRef.current?.()}
-              onTogglePause={() => setBattlePaused((p) => !p)}
-              onResetBattle={() => resetBattleRef.current?.()}
-              onSwitchIsland={(idx) => switchIslandRef.current?.(idx)}
-              onSetSquadFormation={(formation) => setSquadFormationRef.current?.(formation)}
-              onToggleShopView={() => setShopOpen((prev) => !prev)}
-              onDeployMythic={(mythicId) => deployMythicRef.current?.(mythicId)}
-              onTriggerMythicSkill={(mythic) => triggerMythicSkillRef.current?.(mythic)}
-              onCancelMythicSkill={() => setArmedMythicSkill(null)}
-            />
+            <div className="order-3 lg:order-2 w-full lg:w-auto flex justify-center min-w-0">
+              <PlayBattleHud
+                battleHud={battleHud}
+                battlePaused={battlePaused}
+                inspectingCharacter={inspectingCharacter}
+                shopOpen={shopOpen}
+                settings={settings}
+                portraitUrls={portraitUrlsRef.current}
+                armedMythicSkill={armedMythicSkill}
+                onFinishPlayerPrep={() => finishPlayerPrepRef.current?.()}
+                onTogglePause={() => setBattlePaused((p) => !p)}
+                onResetBattle={() => resetBattleRef.current?.()}
+                onSwitchIsland={(idx) => switchIslandRef.current?.(idx)}
+                onSetSquadFormation={(formation) => setSquadFormationRef.current?.(formation)}
+                onToggleShopView={() => setShopOpen((prev) => !prev)}
+                onDeployMythic={(mythicId) => deployMythicRef.current?.(mythicId)}
+                onTriggerMythicSkill={(mythic) => triggerMythicSkillRef.current?.(mythic)}
+                onCancelMythicSkill={() => setArmedMythicSkill(null)}
+              />
+            </div>
 
             {/* Upper-Right Corner: Enemy 5-HP Crafting Icons + Optional Notice */}
-            <div className="flex flex-col items-end gap-1.5 shrink-0">
+            <div className="order-2 lg:order-3 flex flex-col items-end gap-1.5 shrink-0">
               <CraftingHpPips
                 hp={battleHud.enemyHp}
                 maxHp={battleHud.enemyMaxHp}
@@ -6932,7 +6936,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
                 </p>
               )}
               {dropZoneStatusHint && (
-                <p className="max-w-[220px] px-2.5 py-1 rounded-lg bg-[#382115]/80 text-[11px] font-semibold leading-snug text-[#FFFDF5] text-right">
+                <p className="max-w-[240px] text-[11px] font-bold leading-snug text-[#FFFDF5] [text-shadow:0_1.5px_3px_rgba(12,6,2,0.98)] text-right">
                   {dropZoneStatusHint}
                 </p>
               )}
@@ -6947,7 +6951,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
               <PrepHeadTiltControls
                 prepCameraView={prepCameraView}
                 settings={settings}
-                rightOffsetClass="right-5"
+                rightOffsetClass="right-6"
                 onChangeView={(view) => setPrepCameraViewRef.current?.(view)}
               />
             )}
@@ -6958,11 +6962,11 @@ export const PlayView: React.FC<PlayViewProps> = ({
       {isArPrepViewport && arucoZoneActive && assetsReady && (
         <div
           data-testid="phygital-gameplay-overlay"
-          className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-4"
+          className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3.5 sm:p-5"
         >
           {/* Top Edge Overlay Row */}
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap lg:flex-nowrap items-start justify-between gap-3">
+            <div className="order-1 flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 tabIndex={-1}
@@ -6991,43 +6995,45 @@ export const PlayView: React.FC<PlayViewProps> = ({
               />
 
               {inspectingCharacter && (
-                <button
-                  type="button"
+                <IconBackdropButton
                   tabIndex={-1}
                   onClick={(e) => {
                     e.currentTarget.blur();
                     playClickSfx(settings);
                     exitInspectRef.current?.();
                   }}
-                  className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl border-2 border-[#A55734] bg-[#FFF0CC] text-xs font-bold text-[#382115] hover:bg-[#FFE4A8] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="pointer-events-auto h-9 px-4 shrink-0"
+                  contentClassName="text-xs font-extrabold"
                 >
-                  Map
-                </button>
+                  Back to Map
+                </IconBackdropButton>
               )}
             </div>
 
-            <PlayBattleHud
-              battleHud={battleHud}
-              battlePaused={battlePaused}
-              inspectingCharacter={inspectingCharacter}
-              shopOpen={shopOpen}
-              phygitalOverlay
-              settings={settings}
-              portraitUrls={portraitUrlsRef.current}
-              armedMythicSkill={armedMythicSkill}
-              onFinishPlayerPrep={() => finishPlayerPrepRef.current?.()}
-              onTogglePause={() => setBattlePaused((p) => !p)}
-              onResetBattle={() => resetBattleRef.current?.()}
-              onSwitchIsland={(idx) => switchIslandRef.current?.(idx)}
-              onSetSquadFormation={(formation) => setSquadFormationRef.current?.(formation)}
-              onToggleShopView={() => setShopOpen((prev) => !prev)}
-              onDeployMythic={(mythicId) => deployMythicRef.current?.(mythicId)}
-              onTriggerMythicSkill={(mythic) => triggerMythicSkillRef.current?.(mythic)}
-              onCancelMythicSkill={() => setArmedMythicSkill(null)}
-            />
+            <div className="order-3 lg:order-2 w-full lg:w-auto flex justify-center min-w-0">
+              <PlayBattleHud
+                battleHud={battleHud}
+                battlePaused={battlePaused}
+                inspectingCharacter={inspectingCharacter}
+                shopOpen={shopOpen}
+                phygitalOverlay
+                settings={settings}
+                portraitUrls={portraitUrlsRef.current}
+                armedMythicSkill={armedMythicSkill}
+                onFinishPlayerPrep={() => finishPlayerPrepRef.current?.()}
+                onTogglePause={() => setBattlePaused((p) => !p)}
+                onResetBattle={() => resetBattleRef.current?.()}
+                onSwitchIsland={(idx) => switchIslandRef.current?.(idx)}
+                onSetSquadFormation={(formation) => setSquadFormationRef.current?.(formation)}
+                onToggleShopView={() => setShopOpen((prev) => !prev)}
+                onDeployMythic={(mythicId) => deployMythicRef.current?.(mythicId)}
+                onTriggerMythicSkill={(mythic) => triggerMythicSkillRef.current?.(mythic)}
+                onCancelMythicSkill={() => setArmedMythicSkill(null)}
+              />
+            </div>
 
             {/* Top-Right Enemy HP + Compact Calibration & Camera Controls */}
-            <div className="flex flex-col items-end gap-1.5 shrink-0">
+            <div className="order-2 lg:order-3 flex flex-col items-end gap-1.5 shrink-0">
               <CraftingHpPips
                 hp={battleHud.enemyHp}
                 maxHp={battleHud.enemyMaxHp}
@@ -7070,7 +7076,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
           </div>
 
           {/* Bottom Edge Overlay Dock */}
-          <div className="flex flex-col items-center gap-2">
+          <div className="flex flex-col items-center gap-3">
             <PhygitalStatusBanners
               settings={settings}
               movementWarning={movementWarning}
@@ -7114,7 +7120,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
         assetsReady &&
         !battleHud.pendingBuffChoices &&
         !inspectingCharacter && (
-          <div className="fixed right-4 bottom-24 z-20 pointer-events-none">
+          <div className="fixed right-3 sm:right-5 bottom-24 sm:bottom-28 z-20 pointer-events-none">
             <PhygitalCardStagingDock
               pickups={battleHud.stagedScanPickups}
               phygitalHand={battleHud.phygitalHand}

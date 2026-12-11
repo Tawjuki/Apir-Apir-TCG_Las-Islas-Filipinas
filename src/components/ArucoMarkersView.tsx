@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Download, FileCode2, FileDown, Grid2X2, Printer } from 'lucide-react';
+import { Download, FileCode2, FileDown, Grid2X2, Printer } from 'lucide-react';
 import { playClickSfx } from '../game/audio';
 import {
   BOARD_CORNER_MARKERS,
@@ -19,6 +19,8 @@ import {
   type CardArucoStickerSpec,
 } from '../game/arucoCardSheetPdf';
 import { UI_ICONS } from '../game/uiIcons';
+import { IconBackdropButton } from './IconBackdropButton';
+import { StorybookModal, StorybookSwitch } from './StorybookUi';
 import type { GameSettings } from '../game/types';
 
 interface ArucoSvgGraphicProps {
@@ -191,103 +193,74 @@ export const ArucoMarkersView: React.FC<ArucoMarkersViewProps> = ({
 
   return (
     <>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="aruco-markers-title"
-        onClick={() => {
-          playClickSfx(settings);
-          onBack();
-        }}
-        className="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 storybook-overlay-backdrop print:hidden"
-      >
-        <main
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-4xl max-h-[85dvh] flex flex-col overflow-hidden storybook-overlay-panel text-[#382115]"
-        >
-          {/* Honey-Gold Storybook Header */}
-          <header className="storybook-overlay-header px-4 sm:px-5 py-3 flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-lg bg-[#FFFDF5] border-2 border-[#8A4E24] flex items-center justify-center shrink-0">
-                <img src={UI_ICONS.qr} alt="" aria-hidden="true" className="w-5 h-5 object-contain" />
-              </span>
-              <h1
-                id="aruco-markers-title"
-                className="font-display text-lg sm:text-xl font-extrabold tracking-wide text-[#382115] truncate"
-              >
-                Board Corner Markers
-              </h1>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                playClickSfx(settings);
-                onBack();
-              }}
-              className="storybook-btn-back inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Back
-            </button>
-          </header>
-
-          {/* Compact Action Strip */}
-          <div className="px-4 py-2 bg-[#FFFDF5] border-b-2 border-[#D4A77A] flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
+      <StorybookModal
+        title="Board Corner Markers"
+        titleId="aruco-markers-title"
+        iconSrc={UI_ICONS.qr}
+        size="4xl"
+        zIndexClass="z-40"
+        containerClassName="print:hidden"
+        bodyClassName="p-5 sm:p-7 space-y-8"
+        settings={settings}
+        onClose={onBack}
+        subHeader={
+          <div className="px-5 sm:px-6 py-3 border-b border-[#D4A77A]/60 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <IconBackdropButton
                 data-testid="print-aruco-sheet-btn"
                 onClick={handlePrintSheet}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl crayon-btn-secondary text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="px-3.5 py-2 min-h-[36px] shrink-0"
+                contentClassName="text-xs font-semibold"
               >
                 <Printer className="w-3.5 h-3.5" />
                 Print 11×8.5 Sheet
-              </button>
-              <button
-                type="button"
+              </IconBackdropButton>
+              <IconBackdropButton
                 data-testid="download-aruco-sheet-svg-btn"
                 onClick={handleDownloadSheetSvg}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl crayon-btn-secondary text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="px-3.5 py-2 min-h-[36px] shrink-0"
+                contentClassName="text-xs font-semibold"
               >
                 <FileCode2 className="w-3.5 h-3.5" />
                 11×8.5 SVG
-              </button>
-              <button
-                type="button"
+              </IconBackdropButton>
+              <IconBackdropButton
                 data-testid="download-aruco-sheet-btn"
+                tone="gold"
                 disabled={downloadingId === 'sheet'}
                 onClick={handleDownloadSheetPng}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl crayon-btn-primary text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                className="px-4 py-2 min-h-[36px] shrink-0"
+                contentClassName="text-xs font-bold"
               >
                 <Grid2X2 className="w-3.5 h-3.5" />
                 Download 4-Corner Sheet
-              </button>
-              <button
-                type="button"
+              </IconBackdropButton>
+              <IconBackdropButton
                 data-testid="download-card-aruco-pdf-btn"
+                tone="emerald"
                 onClick={handleDownloadCardPdf}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl border-2 border-[#3C8E68] bg-[#BEEFD9] text-[#144730] text-xs font-bold hover:bg-[#D0F4E4] shadow-[0_2px_0_#3C8E68] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="px-4 py-2 min-h-[36px] shrink-0"
+                contentClassName="text-xs font-bold"
               >
                 <FileDown className="w-3.5 h-3.5" />
-                Download PDF
-              </button>
+                30-Card PDF
+              </IconBackdropButton>
             </div>
             {downloadFeedback && (
               <p
                 role="status"
-                className="text-xs font-semibold text-[#6E3D16] bg-[#FFF2C9] border border-[#C88844] rounded-lg px-2.5 py-1 max-w-[300px] truncate"
+                className="text-xs font-bold text-[#6E3D16] max-w-[320px] truncate"
               >
                 {downloadFeedback}
               </p>
             )}
           </div>
-
-          <div className="flex-1 min-h-0 overflow-y-auto storybook-lined-paper p-4 sm:p-5 space-y-5">
+        }
+      >
           {/* Section 1: 11"x8.5" Landscape Sticker Sheet Preview & On-Screen Toggle */}
           <section
             aria-label="Board Boundary Map"
-            className="p-4 sm:p-5 storybook-section grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-5 items-center"
+            className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 sm:gap-8 items-center"
           >
             <div className="flex justify-center">
               <div
@@ -319,42 +292,40 @@ export const ArucoMarkersView: React.FC<ArucoMarkersViewProps> = ({
               </div>
             </div>
 
-            <div className="space-y-4">
+            <div className="space-y-5">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   <img src={UI_ICONS.arQr} alt="" aria-hidden="true" className="w-6 h-6 object-contain" />
                   <h2 className="font-display text-lg font-bold text-[#382115]">
                     11&quot; × 8.5&quot; Landscape Sticker Sheet
                   </h2>
                 </div>
-                <p className="mt-1.5 text-sm text-[#6B4736] leading-relaxed">
+                <p className="mt-2 text-sm text-[#6B4736] leading-relaxed">
                   Clean 11&quot; × 8.5&quot; landscape sheet containing only the four <span className="font-mono font-semibold text-[#382115]">DICT_ARUCO_ORIGINAL</span> corner markers placed flush to the page edges with no safe margin—no center text or border lines.
                 </p>
               </div>
 
-              <div className="pt-4 border-t border-[#E5C6A4] space-y-2">
+              <div className="pt-4 border-t border-[#E5C6A4] space-y-2.5">
                 <div className="flex items-center justify-between text-xs text-[#6B4736]">
                   <span className="font-bold text-[#382115]">Sticker Marker Size</span>
                   <span className="font-mono tabular-nums font-medium">11&quot; × 8.5&quot; · Edge-to-Edge</span>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2.5">
                   {MARKER_SIZE_OPTIONS.map((opt) => (
-                    <button
+                    <IconBackdropButton
                       key={opt.cm}
-                      type="button"
                       data-testid={`marker-size-${opt.cm}cm`}
+                      tone={markerSizeCm === opt.cm ? 'gold' : 'muted'}
+                      active={markerSizeCm === opt.cm}
                       onClick={() => {
                         playClickSfx(settings);
                         setMarkerSizeCm(opt.cm);
                       }}
-                      className={`px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        markerSizeCm === opt.cm
-                          ? 'crayon-btn-primary'
-                          : 'crayon-btn-secondary text-[#6B4736]'
-                      }`}
+                      className="px-3 py-2 min-h-[40px] shrink-0"
+                      contentClassName="text-xs font-bold"
                     >
                       {opt.label}
-                    </button>
+                    </IconBackdropButton>
                   ))}
                 </div>
               </div>
@@ -365,44 +336,41 @@ export const ArucoMarkersView: React.FC<ArucoMarkersViewProps> = ({
                     <img src={UI_ICONS.ar} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
                     <span>Show on Play Screen</span>
                   </div>
-                  <p className="mt-0.5 text-xs text-[#6B4736]">
+                  <p className="mt-1 text-xs text-[#6B4736]">
                     Pin these four markers onto the corners of the battle screen for live camera alignment.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={cornerVisibleOnPlay}
-                  data-testid="toggle-screen-aruco-btn"
-                  onClick={() => {
-                    playClickSfx(settings);
-                    onUpdateSettings({
-                      ...settings,
-                      showCornerMarkers: !cornerVisibleOnPlay,
-                    });
-                  }}
-                  className={`px-4 py-2 min-h-[40px] rounded-xl text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    cornerVisibleOnPlay
-                      ? 'crayon-btn-primary'
-                      : 'crayon-btn-secondary text-[#6B4736]'
-                  }`}
-                >
-                  {cornerVisibleOnPlay ? 'Visible' : 'Hidden'}
-                </button>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <span className="text-xs font-bold text-[#6B4736]">
+                    {cornerVisibleOnPlay ? 'Visible' : 'Hidden'}
+                  </span>
+                  <StorybookSwitch
+                    checked={cornerVisibleOnPlay}
+                    label="Show corner markers on play screen"
+                    testId="toggle-screen-aruco-btn"
+                    onToggle={() => {
+                      playClickSfx(settings);
+                      onUpdateSettings({
+                        ...settings,
+                        showCornerMarkers: !cornerVisibleOnPlay,
+                      });
+                    }}
+                  />
+                </div>
               </div>
             </div>
           </section>
 
           {/* Section 2: Four Distinct Downloadable Corner Markers */}
-          <section aria-label="Downloadable Corner Markers">
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <section aria-label="Downloadable Corner Markers" className="pt-6 border-t border-[#DFB98C]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
               {BOARD_CORNER_MARKERS.map((marker) => (
                 <article
                   key={marker.id}
                   data-testid={`aruco-card-${marker.id}`}
-                  className="p-4 rounded-2xl crayon-paper flex flex-col justify-between gap-4"
+                  className="p-5 rounded-2xl crayon-paper flex flex-col justify-between gap-4"
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-3.5">
                     <div className="flex items-center gap-1.5 text-xs text-[#6B4736]">
                       <span className="font-semibold">{marker.positionLabel}</span>
                       <span aria-hidden="true">·</span>
@@ -412,7 +380,7 @@ export const ArucoMarkersView: React.FC<ArucoMarkersViewProps> = ({
                     </div>
 
                     {/* Pure White Quiet-Zone Framing for Scannability */}
-                    <div className="w-full aspect-square max-w-[216px] mx-auto p-3 rounded-lg bg-white border-2 border-[#CFA073] flex items-center justify-center shadow-inner">
+                    <div className="w-full aspect-square max-w-[216px] mx-auto p-3.5 rounded-lg bg-white border-2 border-[#CFA073] flex items-center justify-center shadow-inner">
                       <ArucoSvgGraphic spec={marker} className="w-full h-full block" />
                     </div>
 
@@ -420,32 +388,33 @@ export const ArucoMarkersView: React.FC<ArucoMarkersViewProps> = ({
                       <h3 className="font-display text-base font-bold text-[#382115]">
                         {marker.label}
                       </h3>
-                      <p className="mt-1 text-xs text-[#6B4736] leading-relaxed">
+                      <p className="mt-1.5 text-xs text-[#6B4736] leading-relaxed">
                         {marker.description}
                       </p>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#E5C6A4]">
-                    <button
-                      type="button"
+                  <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-[#E5C6A4]">
+                    <IconBackdropButton
                       data-testid={`download-png-${marker.id}`}
+                      tone="gold"
                       disabled={downloadingId === marker.id}
                       onClick={() => handleDownloadPng(marker)}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl crayon-btn-primary text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                      className="px-3 py-2 min-h-[40px] shrink-0"
+                      contentClassName="text-xs font-bold"
                     >
                       <Download className="w-3.5 h-3.5" />
                       PNG
-                    </button>
-                    <button
-                      type="button"
+                    </IconBackdropButton>
+                    <IconBackdropButton
                       data-testid={`download-svg-${marker.id}`}
                       onClick={() => handleDownloadSvg(marker)}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl crayon-btn-secondary text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      className="px-3 py-2 min-h-[40px] shrink-0"
+                      contentClassName="text-xs font-semibold"
                     >
                       <FileCode2 className="w-3.5 h-3.5" />
                       SVG
-                    </button>
+                    </IconBackdropButton>
                   </div>
                 </article>
               ))}
@@ -456,16 +425,16 @@ export const ArucoMarkersView: React.FC<ArucoMarkersViewProps> = ({
           <section
             aria-label="Card ArUco Sticker Sheet PDF"
             data-testid="card-aruco-pdf-section"
-            className="p-5 sm:p-6 rounded-2xl crayon-paper space-y-5"
+            className="pt-6 border-t border-[#DFB98C] space-y-5"
           >
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b-2 border-[#E5C6A4]">
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#E5C6A4]">
               <div className="flex items-start gap-3">
-                <img src={UI_ICONS.recipes} alt="" aria-hidden="true" className="w-7 h-7 object-contain mt-0.5 shrink-0" />
+                <img src={UI_ICONS.recipes} alt="" aria-hidden="true" referrerPolicy="no-referrer" className="w-7 h-7 object-contain mt-0.5 shrink-0" />
                 <div>
                   <h2 className="font-display text-lg font-bold text-[#382115]">
                     APIR APIR Card Sticker Sheet (30 Markers · DICT_4X4_50)
                   </h2>
-                  <p className="mt-1 text-sm text-[#6B4736] leading-relaxed">
+                  <p className="mt-1.5 text-sm text-[#6B4736] leading-relaxed">
                     Marker IDs <span className="font-mono font-semibold text-[#382115]">0–29</span> mapped to{' '}
                     <span className="font-mono font-semibold text-[#382115]">APIR-APIR-001</span> through{' '}
                     <span className="font-mono font-semibold text-[#382115]">APIR-APIR-030</span>. Each marker is{' '}
@@ -473,28 +442,29 @@ export const ArucoMarkersView: React.FC<ArucoMarkersViewProps> = ({
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
+              <IconBackdropButton
                 data-testid="download-card-aruco-pdf-section-btn"
+                tone="emerald"
                 onClick={handleDownloadCardPdf}
-                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl border-2 border-[#3C8E68] bg-[#BEEFD9] text-[#144730] text-sm font-bold hover:bg-[#D0F4E4] shadow-[0_2px_0_#3C8E68] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="px-4 py-2.5 min-h-[42px] shrink-0"
+                contentClassName="text-sm font-bold"
               >
                 <FileDown className="w-4 h-4" />
-                Download PDF
-              </button>
+                30-Card PDF
+              </IconBackdropButton>
             </div>
 
-            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3.5 sm:gap-4">
               {APIR_CARD_MARKER_SPECS.map((spec) => (
                 <div
                   key={spec.cardId}
                   data-testid={`card-aruco-tile-${spec.cardId}`}
-                  className="rounded-xl crayon-card p-2.5 flex flex-col items-center gap-2"
+                  className="rounded-xl crayon-card p-3 flex flex-col items-center gap-2.5"
                 >
-                  <div className="w-16 h-16 rounded-sm bg-white border border-[#D8B48C] p-1 flex items-center justify-center">
+                  <div className="w-16 h-16 rounded-sm bg-white border border-[#D8B48C] p-1.5 flex items-center justify-center">
                     <CardArucoSvgGraphic spec={spec} className="w-full h-full block" />
                   </div>
-                  <div className="text-center leading-tight">
+                  <div className="text-center leading-tight space-y-0.5">
                     <div className="font-mono text-[11px] font-bold text-[#382115]">
                       {spec.cardId}
                     </div>
@@ -506,9 +476,7 @@ export const ArucoMarkersView: React.FC<ArucoMarkersViewProps> = ({
               ))}
             </div>
           </section>
-          </div>
-        </main>
-      </div>
+      </StorybookModal>
 
       {/* Strict Single-Page 11"x8.5" Landscape Print Sheet (full 11"x8.5" with @page 0 margin) — ArUco markers only */}
       <section

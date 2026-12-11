@@ -122,7 +122,7 @@ export const CraftingHpPips: React.FC<CraftingHpPipsProps> = ({ hp, maxHp, side 
       data-testid={isEnemy ? 'enemy-hp-pips' : 'player-hp-pips'}
       aria-label={`${isEnemy ? 'Enemy' : 'Player'} HP: ${clampedHp} of ${maxHp}`}
       title={`${isEnemy ? 'Enemy' : 'Player'} HP: ${clampedHp}/${maxHp}`}
-      className={`pointer-events-auto flex items-center gap-1 ${isEnemy ? 'flex-row-reverse' : 'flex-row'}`}
+      className={`pointer-events-auto flex items-center gap-1.5 ${isEnemy ? 'flex-row-reverse' : 'flex-row'}`}
     >
       {Array.from({ length: maxHp }, (_, idx) => {
         const active = idx < clampedHp;
@@ -130,7 +130,7 @@ export const CraftingHpPips: React.FC<CraftingHpPipsProps> = ({ hp, maxHp, side 
           <div
             key={idx}
             data-hp-active={active ? 'true' : 'false'}
-            className={`relative w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center transition-all duration-200 ${
+            className={`relative w-6 h-6 sm:w-8 sm:h-8 flex items-center justify-center transition-all duration-200 ${
               active
                 ? isEnemy
                   ? 'scale-100 opacity-100 drop-shadow-[0_2px_5px_rgba(163,36,54,0.75)]'
@@ -258,20 +258,20 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
   return (
     <>
       {/* Top-Center HUD: 3-Page Spiral Notebook + Economy + Action Controls */}
-      <div className="flex flex-col items-center gap-1.5 pointer-events-none">
+      <div className="flex flex-col items-center gap-2.5 pointer-events-none">
         <div
           data-testid="lane-battle-hud"
           className={`pointer-events-auto ${
             phygitalOverlay
-              ? 'flex flex-wrap items-center justify-center gap-2.5'
-              : `${inspectingCharacter ? 'hidden lg:flex' : 'hidden md:flex'} items-center gap-3`
+              ? 'flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5'
+              : `${inspectingCharacter ? 'hidden lg:flex' : 'flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5 lg:gap-4'}`
           }`}
         >
           {/* Round / Stage / Timer 3-Page Spiral Notebook HUD */}
           <div
             data-testid="turn-phase-hud"
             aria-label={`Round ${battleHud.round}, Stage ${phaseWord}, Timer ${phaseDetail}`}
-            className="relative w-[248px] sm:w-[282px] h-[80px] sm:h-[91px] overflow-hidden select-none shrink-0"
+            className="relative w-[224px] sm:w-[274px] h-[72px] sm:h-[88px] overflow-hidden select-none shrink-0"
           >
             <img
               src={UI_ICONS.roundStageTimerHud}
@@ -358,7 +358,7 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
           )}
 
           {/* Action Buttons: Ready (Icon Backdrop + Word), Pause, Reset */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {battleHud.phase === 'player_prep' &&
               !battleHud.pendingBuffChoices &&
               battleHud.outcome === 'ongoing' && (
@@ -432,7 +432,7 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
         {showIslandSwitcher && (
           <div
             data-testid="island-switcher-hud"
-            className="pointer-events-auto flex items-center gap-1.5"
+            className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 max-w-[96vw]"
           >
             <button
               type="button"
@@ -536,7 +536,7 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
           <div
             data-testid="battle-unit-profiles"
             aria-label="Active battle unit profiles"
-            className="pointer-events-none flex flex-wrap items-start justify-center gap-2.5 sm:gap-3.5 max-w-[min(92vw,760px)] pt-0.5 select-none"
+            className="pointer-events-none flex flex-wrap items-start justify-center gap-3.5 sm:gap-4 max-w-[min(92vw,800px)] pt-1 select-none"
           >
             {battleProfiles.map((unit) => {
               const portraitUrl = portraitUrls?.[unit.unitId];
@@ -548,7 +548,7 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
                 <div
                   key={unit.uid}
                   data-testid={`battle-unit-profile-${unit.uid}`}
-                  className={`flex flex-col items-center gap-0.5 transition-opacity duration-200 ${
+                  className={`flex flex-col items-center gap-1 transition-opacity duration-200 ${
                     isDefeated ? 'opacity-45 grayscale' : 'opacity-100'
                   }`}
                 >
@@ -624,7 +624,7 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
           data-testid="formation-selector-bar"
           role="group"
           aria-label="Squad Formation Presets"
-          className="fixed left-4 top-1/2 -translate-y-1/2 z-20 pointer-events-auto flex flex-col items-center gap-1.5"
+          className="fixed left-3 sm:left-5 top-1/2 -translate-y-1/2 z-20 pointer-events-auto flex flex-col items-center gap-2"
         >
           {SQUAD_FORMATION_OPTIONS.map((opt) => {
             const active = battleHud.activeFormation === opt.id;
@@ -642,7 +642,7 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
                   playClickSfx(settings);
                   onSetSquadFormation(opt.id);
                 }}
-                className={`relative w-10 h-10 inline-flex items-center justify-center cursor-pointer transition-transform ${
+                className={`relative w-11 h-11 inline-flex items-center justify-center cursor-pointer transition-transform ${
                   active
                     ? 'scale-110 drop-shadow-[0_0_8px_rgba(246,186,73,0.95)]'
                     : 'opacity-80 hover:opacity-100 hover:scale-105'
@@ -682,7 +682,7 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
           data-testid="mythic-battle-skills-bar"
           role="group"
           aria-label="Deployed Mythical Active Skills"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 pointer-events-auto flex flex-col items-center gap-2 max-w-[92vw]"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-20 pointer-events-auto flex flex-col items-center gap-3 max-w-[92vw]"
         >
           {mythicTargetingPrompt && (
             <div
@@ -715,7 +715,7 @@ export const PlayBattleHud: React.FC<PlayBattleHudProps> = ({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             {battleHud.deployedMythics.map((m) => {
               const profile = getUnitTacticalProfile(m.unitId, 'allies');
               const activeAbility = profile.abilities[2];
@@ -814,10 +814,10 @@ export const PhygitalPrepBottomBar: React.FC<PhygitalPrepBottomBarProps> = ({
   onSetSquadFormation: _onSetSquadFormation,
   onChangePrepView,
 }) => (
-  <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5">
+  <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-3 sm:gap-4">
     <div
       data-testid="island-switcher-hud"
-      className="flex items-center gap-1"
+      className="flex items-center gap-1.5"
     >
       <button
         type="button"
@@ -912,7 +912,7 @@ export const PhygitalPrepBottomBar: React.FC<PhygitalPrepBottomBarProps> = ({
     {!hideTiltControls && (
       <div
         data-testid="prep-head-tilt-controls"
-        className="inline-flex items-center gap-1"
+        className="inline-flex items-center gap-1.5"
       >
         <button
           type="button"

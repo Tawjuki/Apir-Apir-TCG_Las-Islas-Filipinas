@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Check, X } from 'lucide-react';
 import { playClickSfx } from '../../game/audio';
 import type { BattleCardId } from '../../game/equipment';
 import type { GameSettings } from '../../game/types';
 import { UI_ICONS } from '../../game/uiIcons';
 import { resolveRealDigitalCardMeta } from '../../game/battleCardMeta';
+import { IconBackdropButton } from '../IconBackdropButton';
 
 export interface DeployConfirmModalProps {
   cardId: BattleCardId;
@@ -45,6 +46,18 @@ export const DeployConfirmModal: React.FC<DeployConfirmModalProps> = ({
   const shortfall = Math.max(0, pesoCost - currentPesos);
   const remaining = Math.max(0, currentPesos - pesoCost);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        playClickSfx(settings);
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onCancel, settings]);
+
   return (
     <div
       role="dialog"
@@ -53,44 +66,45 @@ export const DeployConfirmModal: React.FC<DeployConfirmModalProps> = ({
       data-testid="deploy-confirm-modal"
       className="fixed inset-0 z-30 pointer-events-none flex items-end sm:items-center justify-center p-4 pb-24 sm:pb-4"
     >
-      <div className="crayon-paper pointer-events-auto w-full max-w-[392px] rounded-2xl p-4">
-        <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#E6CFAF]">
+      <div className="storybook-overlay-panel pointer-events-auto w-full max-w-[460px] overflow-hidden text-[#382115]">
+        <div className="storybook-overlay-header px-5 py-3.5 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               {cardCode && (
                 <span
                   data-testid="confirm-card-code"
-                  className="px-1.5 py-0.5 rounded-lg border border-[#C29060] bg-[#FFF4DC] font-mono tabular-nums text-[11px] font-bold text-[#7A401F]"
+                  className="font-mono tabular-nums text-[11px] font-extrabold text-[#7A401F]"
                 >
                   #{cardCode}
                 </span>
               )}
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#7C5944]">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#5C3110]">
                 {meta.categoryLabel} Deployment
               </span>
             </div>
-            <h3 className="mt-1 font-display text-base font-extrabold text-[#382115] leading-tight truncate">
+            <h3 className="mt-0.5 font-display text-base font-extrabold text-[#382115] leading-tight truncate">
               {meta.name}
             </h3>
-            <p className="text-[11px] text-[#6B4736] truncate">{targetLabel}</p>
+            <p className="text-[11px] text-[#5C3110] truncate">{targetLabel}</p>
           </div>
-          <button
-            type="button"
+          <IconBackdropButton
+            variant="circle"
             aria-label="Cancel card deployment"
             data-testid="cancel-deploy-close-btn"
             onClick={() => {
               playClickSfx(settings);
               onCancel();
             }}
-            className="p-1.5 rounded-xl border-2 border-[#C29060] bg-[#FFFDF5] text-[#5C3A28] hover:text-[#382115] hover:border-[#A55734] cursor-pointer shrink-0"
+            className="w-8 h-8 shrink-0"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconBackdropButton>
         </div>
 
-        <div className="mt-3 flex items-center gap-3">
+        <div className="storybook-lined-paper p-5 space-y-4">
+        <div className="flex items-center gap-4">
           <div
-            className="w-14 h-16 shrink-0 rounded-xl overflow-hidden border-2 bg-[#FFF4DC] flex items-center justify-center"
+            className="w-16 h-[72px] shrink-0 rounded-xl overflow-hidden border-2 bg-[#FFF4DC] flex items-center justify-center"
             style={{ borderColor: meta.accentHex || '#BA7C4A' }}
           >
             {portraitUrl ? (
@@ -109,7 +123,7 @@ export const DeployConfirmModal: React.FC<DeployConfirmModalProps> = ({
 
           <div
             data-testid="confirm-peso-breakdown"
-            className="flex-1 rounded-xl border-2 border-[#D4B68C] bg-[#FFFDF6] px-3 py-2 space-y-1"
+            className="flex-1 rounded-xl border-2 border-[#D4B68C] bg-[#FFFDF6] px-3.5 py-2.5 space-y-1.5"
           >
             <div className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#5C3A28]">
@@ -158,24 +172,22 @@ export const DeployConfirmModal: React.FC<DeployConfirmModalProps> = ({
           </div>
         </div>
 
-        <p className="mt-2.5 text-[11px] leading-snug text-[#5C3A28]">
+        <p className="text-xs leading-relaxed text-[#5C3A28]">
           <span className="font-bold text-[#8A4524]">{meta.abilityName}: </span>
           {meta.abilitySummary}
         </p>
 
-        <div className="mt-3.5 flex flex-wrap items-center justify-end gap-2">
-          <button
-            type="button"
+        <div className="pt-1 flex flex-wrap items-center justify-end gap-2.5">
+          <IconBackdropButton
             data-testid="confirm-trigger-ar-btn"
+            tone="sky"
+            active={arPreviewActive}
             onClick={() => {
               playClickSfx(settings);
               onTriggerArEffect();
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              arPreviewActive
-                ? 'border-[#267A8C] bg-[#CBEBF5] text-[#0E3F4A]'
-                : 'border-[#4CA6B8] bg-[#E5F6FA] text-[#154A54] hover:bg-[#D2EFF7]'
-            }`}
+            className="px-4 py-2 min-h-[38px]"
+            contentClassName="text-xs font-bold"
           >
             <img
               src={UI_ICONS.ar}
@@ -185,38 +197,37 @@ export const DeployConfirmModal: React.FC<DeployConfirmModalProps> = ({
               className="w-3.5 h-3.5 object-contain"
             />
             {isPhygital ? 'Trigger AR Effect' : 'Preview AR Effect'}
-          </button>
+          </IconBackdropButton>
 
-          <button
-            type="button"
+          <IconBackdropButton
             data-testid="cancel-deploy-btn"
+            tone="muted"
             onClick={() => {
               playClickSfx(settings);
               onCancel();
             }}
-            className="crayon-btn-secondary px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            className="px-4 py-2 min-h-[38px]"
+            contentClassName="text-xs font-bold"
           >
             Cancel
-          </button>
+          </IconBackdropButton>
 
-          <button
-            type="button"
+          <IconBackdropButton
             data-testid="confirm-deploy-btn"
+            tone={canConfirmDeploy ? 'gold' : 'muted'}
             disabled={!canConfirmDeploy}
             onClick={() => {
               if (!canConfirmDeploy) return;
               playClickSfx(settings);
               onConfirm();
             }}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors whitespace-nowrap ${
-              canConfirmDeploy
-                ? 'crayon-btn-primary cursor-pointer'
-                : 'bg-[#EFE3D0] border-2 border-[#D4C0A5] text-[#8E7662] cursor-not-allowed'
-            }`}
+            className="px-4 py-2 min-h-[38px]"
+            contentClassName="text-xs font-extrabold"
           >
             <Check className="w-3.5 h-3.5" />
             {!affordable ? 'Need Pesos' : 'Confirm Deploy'}
-          </button>
+          </IconBackdropButton>
+        </div>
         </div>
       </div>
     </div>

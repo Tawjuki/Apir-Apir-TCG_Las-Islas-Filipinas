@@ -11,6 +11,7 @@ import {
   createConfiguredWebGLRenderer,
   scheduleSoftwareGlAfterDraw,
 } from '../game/webglHelpers';
+import { IconBackdropButton } from './IconBackdropButton';
 
 interface ShopOverlayModalProps {
   pearls: number;
@@ -38,6 +39,18 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
   onCloseRef.current = onClose;
   settingsRef.current = settings;
   selectedSlotRef.current = selectedSlot;
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        playClickSfx(settingsRef.current);
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -297,18 +310,18 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="relative flex flex-col items-center justify-center w-full max-w-[780px]"
       >
-        <button
-          type="button"
+        <IconBackdropButton
+          variant="circle"
           data-testid="shop-overlay-close-btn"
           aria-label="Close Shop"
           onClick={() => {
             playClickSfx(settings);
             onClose();
           }}
-          className="storybook-btn-back absolute top-1 right-1 sm:top-2 sm:right-2 z-10 inline-flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer"
+          className="absolute top-1 right-1 sm:top-2 sm:right-2 z-10 w-10 h-10"
         >
           <X className="w-4 h-4" />
-        </button>
+        </IconBackdropButton>
 
         {webglFailed ? (
           <div className="storybook-overlay-panel w-full max-w-md overflow-hidden text-center">
@@ -326,16 +339,17 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
               <p className="text-sm text-[#5C3A28]">
                 {SHOP_CABINET_SLOT_COUNT} display slots ready · {pearls}/{maxPearls} Pearls
               </p>
-              <button
-                type="button"
+              <IconBackdropButton
+                tone="gold"
                 onClick={() => {
                   playClickSfx(settings);
                   onClose();
                 }}
-                className="crayon-btn-primary px-5 py-2.5 rounded-xl text-sm font-bold cursor-pointer"
+                className="px-6 py-2.5 min-h-[40px]"
+                contentClassName="text-sm font-bold"
               >
                 Close
-              </button>
+              </IconBackdropButton>
             </div>
           </div>
         ) : (
@@ -346,36 +360,36 @@ export const ShopOverlayModal: React.FC<ShopOverlayModalProps> = ({
           />
         )}
 
-        <div className="storybook-section mt-1 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-4 py-2 text-xs text-[#382115] shadow-md">
+        <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-2 py-1 text-xs text-[#FFFDF5] [text-shadow:0_1.5px_3px_rgba(12,6,2,0.98)]">
           <img
             src={UI_ICONS.tyangge}
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className="w-4 h-4 object-contain"
+            className="w-4 h-4 object-contain drop-shadow"
           />
-          <span className="inline-flex items-center gap-1 font-mono tabular-nums font-bold text-[#7A401F]">
+          <span className="inline-flex items-center gap-1 font-mono tabular-nums font-bold text-[#FFE999]">
             <img
               src={UI_ICONS.pesos}
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="w-3.5 h-3.5 object-contain"
+              className="w-3.5 h-3.5 object-contain drop-shadow"
             />
             {pearls}/{maxPearls} Pearls
           </span>
-          <span aria-hidden="true" className="text-[#BA7C4A]">
+          <span aria-hidden="true" className="text-[#F6BA49]">
             ·
           </span>
-          <span data-testid="shop-overlay-slot-status" className="font-semibold text-[#382115]">
+          <span data-testid="shop-overlay-slot-status" className="font-bold text-[#FFFDF5]">
             {activeSlot !== null
               ? `Slot ${activeSlot + 1} of ${SHOP_CABINET_SLOT_COUNT} · Empty`
               : `${SHOP_CABINET_SLOT_COUNT} Empty Display Slots`}
           </span>
-          <span aria-hidden="true" className="text-[#BA7C4A]">
+          <span aria-hidden="true" className="text-[#F6BA49]">
             ·
           </span>
-          <span className="text-[#6B4736]">Click outside or Esc to close</span>
+          <span className="text-[#FFF6E5]/85">Click outside or Esc to close</span>
         </div>
       </div>
     </div>

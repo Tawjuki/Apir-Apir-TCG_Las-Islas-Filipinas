@@ -51,18 +51,16 @@ export const RoguelikeBuffModal: React.FC<RoguelikeBuffModalProps> = ({
       data-testid="roguelike-buff-modal"
       className="fixed inset-0 z-30 flex items-center justify-center storybook-overlay-backdrop px-4 py-6 overflow-y-auto"
     >
-      <div className="storybook-overlay-panel max-w-3xl w-full max-h-[85dvh] flex flex-col overflow-hidden">
-        <div className="storybook-overlay-header px-5 py-3 flex items-center justify-between gap-3 shrink-0">
+      <div className="storybook-overlay-panel max-w-4xl w-full max-h-[88dvh] flex flex-col overflow-hidden">
+        <div className="storybook-overlay-header px-6 py-4 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-lg bg-[#FFFDF5] border-2 border-[#8A4E24] flex items-center justify-center shrink-0">
-              <img
-                src={UI_ICONS.story}
-                alt=""
-                aria-hidden="true"
-                referrerPolicy="no-referrer"
-                className="w-5 h-5 object-contain"
-              />
-            </span>
+            <img
+              src={UI_ICONS.story}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="w-7 h-7 object-contain shrink-0 drop-shadow"
+            />
             <div className="min-w-0">
               <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#382115] truncate">
                 Choose One Blessing
@@ -75,18 +73,16 @@ export const RoguelikeBuffModal: React.FC<RoguelikeBuffModalProps> = ({
 
           <span
             data-testid="buff-draft-timer"
-            className={`px-3 py-1 rounded-xl border-2 font-mono tabular-nums text-xs font-extrabold shrink-0 ${
-              urgent
-                ? 'bg-[#FFE6EA] border-[#D45B6E] text-[#B93346]'
-                : 'bg-[#FFFDF5] border-[#8A4E24] text-[#382115]'
+            className={`font-mono tabular-nums text-sm font-extrabold shrink-0 ${
+              urgent ? 'text-[#B93346]' : 'text-[#382115]'
             }`}
           >
             {clampedSec}s
           </span>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto storybook-lined-paper p-5 space-y-4">
-          <div className="text-center space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto storybook-lined-paper p-6 sm:p-7 space-y-6">
+          <div className="text-center space-y-2.5">
             <p className="text-xs font-semibold text-[#6B4736]">
               Auto-picks a random blessing at 0s · Press 1–3 or click a card
             </p>
@@ -100,7 +96,7 @@ export const RoguelikeBuffModal: React.FC<RoguelikeBuffModalProps> = ({
             </div>
           </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {choices.map((buff, idx) => {
             const iconSrc = getCategoryIcon(buff.category);
             const stacks = activeBuffCounts[buff.id] ?? 0;
@@ -112,7 +108,7 @@ export const RoguelikeBuffModal: React.FC<RoguelikeBuffModalProps> = ({
                 data-testid={`buff-choice-${idx}`}
                 data-buff-id={buff.id}
                 onClick={() => onSelectBuff(buff.id)}
-                className="crayon-card group min-h-[44px] flex flex-col justify-between gap-4 p-4 rounded-2xl hover:border-[#A55734] hover:bg-[#FFF0CC] hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A55734] transition-[transform,border-color,background-color] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] text-left cursor-pointer"
+                className="crayon-card group min-h-[44px] flex flex-col justify-between gap-5 p-5 rounded-2xl hover:border-[#A55734] hover:bg-[#FFF0CC] hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A55734] transition-[transform,border-color,background-color] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] text-left cursor-pointer"
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2 text-xs">
@@ -126,8 +122,8 @@ export const RoguelikeBuffModal: React.FC<RoguelikeBuffModalProps> = ({
                       />
                       <span>{buff.category}</span>
                     </span>
-                    <span className="w-6 h-6 rounded-lg bg-[#FFF4DC] border border-[#D4B68C] inline-flex items-center justify-center font-mono tabular-nums font-bold text-[#7A401F]">
-                      {idx + 1}
+                    <span className="font-mono tabular-nums text-xs font-extrabold text-[#7A401F]">
+                      #{idx + 1}
                     </span>
                   </div>
 
@@ -135,7 +131,7 @@ export const RoguelikeBuffModal: React.FC<RoguelikeBuffModalProps> = ({
                     <h3 className="font-display text-base font-extrabold text-[#382115] leading-snug">
                       {buff.name}
                     </h3>
-                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#FFF4D8] border border-[#E2C294]">
+                    <div className="flex items-center gap-1.5">
                       <span
                         aria-hidden="true"
                         className="w-2 h-2 rounded-full border border-[#382115]/25 shrink-0"
@@ -151,7 +147,7 @@ export const RoguelikeBuffModal: React.FC<RoguelikeBuffModalProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-2.5 border-t border-[#E6CFAF] flex items-center justify-between gap-2 text-xs">
+                <div className="pt-3 border-t border-[#E6CFAF] flex items-center justify-between gap-2 text-xs">
                   <span
                     className={`font-mono tabular-nums font-semibold ${
                       stacks > 0 ? 'text-[#206647]' : 'text-[#7C5944]'

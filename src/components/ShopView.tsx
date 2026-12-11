@@ -42,11 +42,17 @@ import {
   type EquipmentDefinition,
 } from '../game/equipment';
 import type { PlayerHandPoseId } from '../game/voxelPlayerHand';
-import { getVoxelCardStyle } from '../game/voxelCard';
-import { CLASS_BADGE_ICONS, UI_ICONS } from '../game/uiIcons';
+import { UI_ICONS } from '../game/uiIcons';
 import { HudNotebookPanel } from './HudNotebookPanel';
+import { IconBackdropButton } from './IconBackdropButton';
 import { UnitShowcaseCanvas } from './UnitShowcaseCanvas';
 import { useBattleCardPortraits } from './useBattleCardPortraits';
+import {
+  getVoxelCardSnapshotKey,
+  useVoxelCardSnapshots,
+  type VoxelCardSnapshotRequest,
+} from './useVoxelCardSnapshots';
+import { VoxelCardTileVisual } from './VoxelCardTileVisual';
 
 interface ShopViewProps {
   settings: GameSettings;
@@ -79,10 +85,11 @@ const HAND_POSE_ITEMS: readonly { id: PlayerHandPoseId; label: string; summary: 
 ];
 
 const MYTHIC_DISPLAY_HEIGHT = NORMAL_UNIT_HEIGHT * MYTHIC_HERO_SCALE_MULTIPLIER;
-
+const SHOP_PAGE_SIZE = 16; // Strict 4x4 grid per page (no scroll)
 
 export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
   const [filter, setFilter] = useState<ClassFilter>('all');
+  const [catalogPage, setCatalogPage] = useState(0);
   const [faction, setFaction] = useState<UnitFaction>('allies');
   const [selectedId, setSelectedId] = useState<UnitId>(UNIT_DEFINITIONS[0].id);
   const [selectedMythicId, setSelectedMythicId] = useState<MythicHeroId>(
@@ -134,8 +141,6 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
     if (isMythicsTab) return MYTHIC_HERO_DEFINITIONS.map((m) => m.id);
     return visibleUnits.map((u) => u.id);
   }, [isHandTab, isEquipmentTab, isMythicsTab, visibleEquipment, visibleUnits]);
-
-  const portraitUrls = useBattleCardPortraits(portraitTargetIds, settings.qualityPreset);
 
   useEffect(() => {
     if (
@@ -237,6 +242,94 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
         ? MYTHIC_HERO_DEFINITIONS.length
         : visibleUnits.length;
 
+  const totalCatalogPages = Math.max(1, Math.ceil(activeListLength / SHOP_PAGE_SIZE));
+  const safeCatalogPage = Math.min(catalogPage, totalCatalogPages - 1);
+  const pageStart = safeCatalogPage * SHOP_PAGE_SIZE;
+  const pageEnd = pageStart + SHOP_PAGE_SIZE;
+
+  const pagedEquipment = useMemo(
+    () => visibleEquipment.slice(pageStart, pageEnd),
+    [visibleEquipment, pageStart, pageEnd]
+  );
+  const pagedHandPoses = useMemo(
+    () => HAND_POSE_ITEMS.slice(pageStart, pageEnd),
+    [pageStart, pageEnd]
+  );
+  const pagedMythics = useMemo(
+    () => MYTHIC_HERO_DEFINITIONS.slice(pageStart, pageEnd),
+    [pageStart, pageEnd]
+  );
+  const pagedUnits = useMemo(
+    () => visibleUnits.slice(pageStart, pageEnd),
+    [visibleUnits, pageStart, pageEnd]
+  );
+
+  const prioritizedPortraitIds = useMemo<readonly BattleCardId[]>(() => {
+    if (isHandTab) return [];
+    const currentIds: BattleCardId[] = isEquipmentTab
+      ? pagedEquipment.map((item) => item.id)
+      : isMythicsTab
+        ? pagedMythics.map((m) => m.id)
+        : pagedUnits.map((u) => u.id);
+    return [...currentIds, ...portraitTargetIds];
+  }, [
+    isHandTab,
+    isEquipmentTab,
+    isMythicsTab,
+    pagedEquipment,
+    pagedMythics,
+    pagedUnits,
+    portraitTargetIds,
+  ]);
+
+  const prioritizedPortraitUrls = useBattleCardPortraits(
+    prioritizedPortraitIds,
+    settings.qualityPreset
+  );
+
+  const cardSnapshotRequests = useMemo<readonly VoxelCardSnapshotRequest[]>(() => {
+    if (isHandTab) return [];
+    const currentIds: BattleCardId[] = isEquipmentTab
+      ? pagedEquipment.map((item) => item.id)
+      : isMythicsTab
+        ? pagedMythics.map((m) => m.id)
+        : pagedUnits.map((u) => u.id);
+    const activeSelectedId: BattleCardId = isEquipmentTab
+      ? selectedEquipment.id
+      : isMythicsTab
+        ? selectedMythic.id
+        : selectedUnit.id;
+    const reqs: VoxelCardSnapshotRequest[] = currentIds.map((id) => ({
+      cardId: id,
+      highlighted: id === activeSelectedId,
+    }));
+    for (const id of portraitTargetIds) {
+      reqs.push({ cardId: id, highlighted: false });
+    }
+    return reqs;
+  }, [
+    isHandTab,
+    isEquipmentTab,
+    isMythicsTab,
+    pagedEquipment,
+    pagedMythics,
+    pagedUnits,
+    selectedEquipment.id,
+    selectedMythic.id,
+    selectedUnit.id,
+    portraitTargetIds,
+  ]);
+
+  const cardSnapshots = useVoxelCardSnapshots(
+    cardSnapshotRequests,
+    prioritizedPortraitUrls,
+    settings.qualityPreset
+  );
+
+  useEffect(() => {
+    setCatalogPage(0);
+  }, [filter]);
+
   const selectedIndex = useMemo(
     () =>
       isHandTab
@@ -263,6 +356,7 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
     (delta: number) => {
       if (activeListLength === 0) return;
       const nextIndex = (selectedIndex + delta + activeListLength) % activeListLength;
+      setCatalogPage(Math.floor(nextIndex / SHOP_PAGE_SIZE));
       playClickSfx(settings);
       if (isHandTab) {
         setHandPose(HAND_POSE_ITEMS[nextIndex].id);
@@ -315,15 +409,15 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
         playClickSfx(settings);
         onBack();
       }}
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 storybook-overlay-backdrop"
+      className="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-7 storybook-overlay-backdrop"
     >
       <main
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[1260px] h-[min(90dvh,780px)] flex flex-col gap-3 text-[#382115]"
+        className="w-full max-w-[1440px] h-[min(94dvh,860px)] flex flex-col gap-3 sm:gap-4 text-[#382115] overflow-hidden"
       >
         {/* Top Row: Circular X Close Button + Title + Category Tabs Ribbon */}
-        <header className="flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-          <div className="flex items-center gap-2.5 shrink-0">
+        <header className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
               aria-label="Close Units Gallery"
@@ -344,17 +438,17 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
               <X className="relative z-10 w-5 h-5 stroke-[2.75] text-[#FFFDF5] drop-shadow-[0_1.5px_2px_rgba(40,16,4,0.9)]" />
             </button>
 
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl storybook-overlay-header border-2 border-[#8A4E24] shadow-[0_3px_0_rgba(122,68,30,0.3)]">
+            <div className="inline-flex items-center gap-2.5">
               <img
                 src={UI_ICONS.tyangge}
                 alt=""
                 aria-hidden="true"
                 referrerPolicy="no-referrer"
-                className="w-5 h-5 object-contain shrink-0"
+                className="w-6 h-6 object-contain shrink-0 drop-shadow-[0_2px_4px_rgba(24,10,4,0.85)]"
               />
               <h1
                 id="shop-gallery-title"
-                className="font-display text-base sm:text-lg font-extrabold tracking-wide text-[#382115] whitespace-nowrap"
+                className="font-display text-base sm:text-lg font-extrabold tracking-wide text-[#FFFDF5] [text-shadow:0_2px_4px_rgba(24,10,4,0.95)] whitespace-nowrap"
               >
                 Units Gallery
               </h1>
@@ -364,25 +458,23 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
           <div
             role="tablist"
             aria-label="Unit classes"
-            className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto px-2 py-1.5 rounded-2xl bg-[#FFF9EC]/95 border-2 border-[#8A4E24] shadow-[0_3px_0_rgba(122,68,30,0.22)]"
+            className="flex-1 min-w-0 flex flex-wrap lg:flex-nowrap items-center justify-end gap-1.5"
           >
             {FILTER_TABS.map((tab) => {
               const active = filter === tab.id;
               return (
-                <button
+                <IconBackdropButton
                   key={tab.id}
-                  type="button"
                   role="tab"
                   aria-selected={active}
+                  tone={active ? 'gold' : 'muted'}
+                  active={active}
                   onClick={() => {
                     playClickSfx(settings);
                     setFilter(tab.id);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] text-xs font-bold rounded-xl border-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#F6BA49] text-[#321A0D] border-[#8A4E24] shadow-[0_2px_0_rgba(122,68,30,0.25)]'
-                      : 'border-transparent text-[#6B4736] hover:text-[#382115] hover:bg-[#FFF0CC]'
-                  }`}
+                  className="px-3 py-1.5 min-h-[34px] shrink-0"
+                  contentClassName="text-xs font-bold"
                 >
                   <img
                     src={tab.icon}
@@ -392,18 +484,18 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                     className="w-3.5 h-3.5 object-contain shrink-0"
                   />
                   {tab.label}
-                </button>
+                </IconBackdropButton>
               );
             })}
           </div>
         </header>
 
-        {/* 3-Column Shop Layout: Left 4-Col Grid Notebook | Center 3D Plinth + Controls Bar | Right Description Notebook */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[360px_minmax(280px,1fr)_360px] xl:grid-cols-[395px_minmax(320px,1fr)_385px] gap-3.5 items-stretch overflow-y-auto lg:overflow-hidden">
-          {/* LEFT PANEL: 4-Column Item Grid inside HUD Notebook 1 */}
+        {/* 3-Column Shop Layout: Left 4x4 Card Notebook | Center 3D Plinth + Controls Bar | Right Description Notebook */}
+        <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[330px_minmax(260px,1fr)_320px] lg:grid-cols-[410px_minmax(310px,1fr)_385px] xl:grid-cols-[450px_minmax(340px,1fr)_410px] gap-3.5 lg:gap-4 xl:gap-5 items-stretch overflow-hidden">
+          {/* LEFT PANEL: Non-Scrolling 4x4 Card Grid inside HUD Notebook 1 */}
           <HudNotebookPanel
             variant="hud1"
-            className="min-h-[260px] max-h-[360px] lg:max-h-none lg:h-full"
+            className="h-full min-h-0"
           >
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b-2 border-[#C8945F]/70 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -436,63 +528,63 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                 <div
                   role="group"
                   aria-label="Unit faction"
-                  className="inline-flex items-center rounded-lg bg-[#F5E6C8] p-0.5 border border-[#B07A4B] shrink-0"
+                  className="inline-flex items-center gap-1.5 shrink-0"
                 >
-                  <button
-                    type="button"
+                  <IconBackdropButton
                     data-faction-btn="allies"
                     aria-pressed={faction === 'allies'}
+                    tone={faction === 'allies' ? 'gold' : 'muted'}
+                    active={faction === 'allies'}
                     onClick={() => {
                       if (faction !== 'allies') {
                         playClickSfx(settings);
                         setFaction('allies');
                       }
                     }}
-                    className={`px-2 py-0.5 text-[11px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      faction === 'allies'
-                        ? 'bg-[#F6BA49] text-[#321A0D] shadow-xs'
-                        : 'text-[#6B4736] hover:text-[#382115]'
-                    }`}
+                    className="px-2.5 py-1 min-h-[28px]"
+                    contentClassName="text-[11px] font-bold"
                   >
                     Allies
-                  </button>
-                  <button
-                    type="button"
+                  </IconBackdropButton>
+                  <IconBackdropButton
                     data-faction-btn="systema"
                     aria-pressed={faction === 'systema'}
+                    tone={faction === 'systema' ? 'danger' : 'muted'}
+                    active={faction === 'systema'}
                     onClick={() => {
                       if (faction !== 'systema') {
                         playClickSfx(settings);
                         setFaction('systema');
                       }
                     }}
-                    className={`px-2 py-0.5 text-[11px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      faction === 'systema'
-                        ? 'bg-[#DF5B70] text-white shadow-xs'
-                        : 'text-[#6B4736] hover:text-[#382115]'
-                    }`}
+                    className="px-2.5 py-1 min-h-[28px]"
+                    contentClassName="text-[11px] font-bold"
                   >
                     Systema
-                  </button>
+                  </IconBackdropButton>
                 </div>
               )}
             </div>
 
             <div
               aria-label="Unit selection list"
-              className="flex-1 min-h-0 overflow-y-auto pt-2.5 pr-1 grid grid-cols-4 gap-2 content-start"
+              data-testid="shop-4x4-grid"
+              className="flex-1 min-h-0 overflow-hidden pt-2.5 grid grid-cols-4 grid-rows-4 gap-2 sm:gap-2.5"
             >
               {isEquipmentTab
-                ? visibleEquipment.map((item) => {
+                ? pagedEquipment.map((item) => {
                     const isSelected = item.id === selectedEquipment.id;
-                    const portraitUrl = portraitUrls[item.id];
-                    const style = getVoxelCardStyle(item.category);
+                    const snapshotUrl =
+                      cardSnapshots[getVoxelCardSnapshotKey(item.id, isSelected)] ??
+                      cardSnapshots[getVoxelCardSnapshotKey(item.id, false)];
                     return (
                       <button
                         key={item.id}
                         type="button"
                         data-equipment-id={item.id}
                         aria-pressed={isSelected}
+                        aria-label={`${item.name} (${item.cost} Pearls)`}
+                        title={`${item.name} · ${item.cost} Pearls`}
                         onMouseEnter={() => {
                           if (!isSelected) playHoverSfx(settings);
                         }}
@@ -500,53 +592,28 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                           playClickSfx(settings);
                           setSelectedEquipmentId(item.id);
                         }}
-                        className={`group relative flex flex-col items-center justify-between aspect-[3/4] rounded-xl border-2 p-1.5 text-center transition-all cursor-pointer overflow-hidden ${
-                          isSelected
-                            ? 'bg-[#FFF0B8] border-[#A55734] ring-2 ring-[#E0533C] -translate-y-0.5 shadow-[0_3px_0_rgba(165,87,52,0.28)]'
-                            : 'bg-[#FFFDF5]/95 border-[#C99B6D] hover:border-[#9E5F2E] hover:bg-[#FFF6DE]'
-                        }`}
+                        className="group relative flex items-center justify-center w-full h-full min-h-0 p-0.5 rounded-lg bg-transparent cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A4E22]"
                       >
-                        <div
-                          className="w-full flex-1 min-h-0 rounded-lg overflow-hidden flex items-center justify-center border border-[#382115]/15"
-                          style={{
-                            background: `linear-gradient(180deg, ${style.topBgCss}22 0%, #FFF7E0 100%)`,
-                          }}
-                        >
-                          {portraitUrl ? (
-                            <img
-                              src={portraitUrl}
-                              alt={item.name}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-contain"
-                            />
-                          ) : (
-                            <img
-                              src={item.category === 'tool' ? UI_ICONS.settings : UI_ICONS.canteen}
-                              alt=""
-                              aria-hidden="true"
-                              referrerPolicy="no-referrer"
-                              className="w-6 h-6 object-contain opacity-85"
-                            />
-                          )}
-                        </div>
-                        <span className="mt-1 w-full text-[10px] font-bold text-[#382115] leading-tight truncate">
-                          {item.name}
-                        </span>
-                        <span className="font-mono tabular-nums text-[9.5px] font-extrabold text-[#9A4E22] leading-none">
-                          {item.cost}P
-                        </span>
+                        <VoxelCardTileVisual
+                          cardId={item.id}
+                          snapshotUrl={snapshotUrl}
+                          portraitUrl={prioritizedPortraitUrls[item.id]}
+                          highlighted={isSelected}
+                          costOverride={item.cost}
+                        />
                       </button>
                     );
                   })
                 : isHandTab
-                  ? HAND_POSE_ITEMS.map((poseItem) => {
+                  ? pagedHandPoses.map((poseItem) => {
                       const isSelected = poseItem.id === handPose;
                       return (
-                        <button
+                        <IconBackdropButton
                           key={poseItem.id}
-                          type="button"
                           data-hand-pose-card={poseItem.id}
                           aria-pressed={isSelected}
+                          tone={isSelected ? 'gold' : 'default'}
+                          active={isSelected}
                           onMouseEnter={() => {
                             if (!isSelected) playHoverSfx(settings);
                           }}
@@ -557,11 +624,8 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                               setShowSampleCard(true);
                             }
                           }}
-                          className={`flex flex-col items-center justify-between aspect-[3/4] rounded-xl border-2 p-2 text-center transition-all cursor-pointer ${
-                            isSelected
-                              ? 'bg-[#FFF0B8] border-[#A55734] ring-2 ring-[#E0533C] shadow-[0_3px_0_rgba(165,87,52,0.28)]'
-                              : 'bg-[#FFFDF5]/95 border-[#C99B6D] hover:border-[#9E5F2E]'
-                          }`}
+                          className="w-full h-full min-h-0 p-2"
+                          contentClassName="flex-col justify-between w-full h-full text-center"
                         >
                           <img
                             src={UI_ICONS.hit}
@@ -570,23 +634,27 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                             referrerPolicy="no-referrer"
                             className="w-7 h-7 object-contain my-auto"
                           />
-                          <span className="text-[10.5px] font-bold text-[#382115] leading-tight truncate w-full">
+                          <span className="text-[10.5px] font-extrabold leading-tight truncate w-full">
                             {poseItem.label}
                           </span>
-                        </button>
+                        </IconBackdropButton>
                       );
                     })
                   : isMythicsTab
-                    ? MYTHIC_HERO_DEFINITIONS.map((mythic) => {
+                    ? pagedMythics.map((mythic) => {
                         const isSelected = mythic.id === selectedMythic.id;
-                        const portraitUrl = portraitUrls[mythic.id];
                         const profile = getUnitTacticalProfile(mythic.id, 'allies');
+                        const snapshotUrl =
+                          cardSnapshots[getVoxelCardSnapshotKey(mythic.id, isSelected)] ??
+                          cardSnapshots[getVoxelCardSnapshotKey(mythic.id, false)];
                         return (
                           <button
                             key={mythic.id}
                             type="button"
                             data-unit-id={mythic.id}
                             aria-pressed={isSelected}
+                            aria-label={`${mythic.name} (${profile.stats.cost} Pearls)`}
+                            title={`${mythic.name} · ${profile.stats.cost} Pearls`}
                             onMouseEnter={() => {
                               if (!isSelected) playHoverSfx(settings);
                             }}
@@ -594,50 +662,32 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                               playClickSfx(settings);
                               setSelectedMythicId(mythic.id);
                             }}
-                            className={`flex flex-col items-center justify-between aspect-[3/4] rounded-xl border-2 p-1.5 text-center transition-all cursor-pointer overflow-hidden ${
-                              isSelected
-                                ? 'bg-[#FFF0B8] border-[#A55734] ring-2 ring-[#E0533C] -translate-y-0.5 shadow-[0_3px_0_rgba(165,87,52,0.28)]'
-                                : 'bg-[#FFFDF5]/95 border-[#C99B6D] hover:border-[#9E5F2E]'
-                            }`}
+                            className="group relative flex items-center justify-center w-full h-full min-h-0 p-0.5 rounded-lg bg-transparent cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A4E22]"
                           >
-                            <div className="w-full flex-1 min-h-0 rounded-lg overflow-hidden bg-[#2E1A11]/12 flex items-center justify-center border border-[#8A4E24]/25">
-                              {portraitUrl ? (
-                                <img
-                                  src={portraitUrl}
-                                  alt={mythic.name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover object-top"
-                                />
-                              ) : (
-                                <img
-                                  src={UI_ICONS.tarotRare}
-                                  alt=""
-                                  aria-hidden="true"
-                                  referrerPolicy="no-referrer"
-                                  className="w-6 h-6 object-contain"
-                                />
-                              )}
-                            </div>
-                            <span className="mt-1 w-full text-[10px] font-bold text-[#382115] leading-tight truncate">
-                              {mythic.name}
-                            </span>
-                            <span className="font-mono tabular-nums text-[9.5px] font-extrabold text-[#9A4E22] leading-none">
-                              {profile.stats.cost}P
-                            </span>
+                            <VoxelCardTileVisual
+                              cardId={mythic.id}
+                              snapshotUrl={snapshotUrl}
+                              portraitUrl={prioritizedPortraitUrls[mythic.id]}
+                              highlighted={isSelected}
+                              costOverride={profile.stats.cost}
+                            />
                           </button>
                         );
                       })
-                    : visibleUnits.map((unit) => {
+                    : pagedUnits.map((unit) => {
                         const isSelected = unit.id === selectedUnit.id;
-                        const portraitUrl = portraitUrls[unit.id];
                         const profile = getUnitTacticalProfile(unit.id, effectiveFaction);
-                        const style = getVoxelCardStyle(unit.unitClass);
+                        const snapshotUrl =
+                          cardSnapshots[getVoxelCardSnapshotKey(unit.id, isSelected)] ??
+                          cardSnapshots[getVoxelCardSnapshotKey(unit.id, false)];
                         return (
                           <button
                             key={unit.id}
                             type="button"
                             data-unit-id={unit.id}
                             aria-pressed={isSelected}
+                            aria-label={`${unit.name} (${profile.stats.cost} Pearls)`}
+                            title={`${unit.name} · ${profile.stats.cost} Pearls`}
                             onMouseEnter={() => {
                               if (!isSelected) playHoverSfx(settings);
                             }}
@@ -645,61 +695,66 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                               playClickSfx(settings);
                               setSelectedId(unit.id);
                             }}
-                            className={`flex flex-col items-center justify-between aspect-[3/4] rounded-xl border-2 p-1.5 text-center transition-all cursor-pointer overflow-hidden ${
-                              isSelected
-                                ? effectiveFaction === 'systema'
-                                  ? 'bg-[#FFE4E8] border-[#B22238] ring-2 ring-[#E0533C] -translate-y-0.5 shadow-[0_3px_0_rgba(178,34,56,0.28)]'
-                                  : 'bg-[#FFF0B8] border-[#A55734] ring-2 ring-[#E0533C] -translate-y-0.5 shadow-[0_3px_0_rgba(165,87,52,0.28)]'
-                                : 'bg-[#FFFDF5]/95 border-[#C99B6D] hover:border-[#9E5F2E] hover:bg-[#FFF6DE]'
-                            }`}
+                            className="group relative flex items-center justify-center w-full h-full min-h-0 p-0.5 rounded-lg bg-transparent cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A4E22]"
                           >
-                            <div
-                              className="w-full flex-1 min-h-0 rounded-lg overflow-hidden flex items-center justify-center border border-[#382115]/15"
-                              style={{
-                                background: `linear-gradient(180deg, ${style.topBgCss}22 0%, #FFF7E0 100%)`,
-                              }}
-                            >
-                              {portraitUrl ? (
-                                <img
-                                  src={portraitUrl}
-                                  alt={unit.name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover object-top"
-                                />
-                              ) : (
-                                <img
-                                  src={CLASS_BADGE_ICONS[unit.unitClass]}
-                                  alt=""
-                                  aria-hidden="true"
-                                  referrerPolicy="no-referrer"
-                                  className="w-6 h-6 object-contain opacity-85"
-                                />
-                              )}
-                            </div>
-                            <span className="mt-1 w-full text-[10px] font-bold text-[#382115] leading-tight truncate">
-                              {unit.name}
-                            </span>
-                            <span className="font-mono tabular-nums text-[9.5px] font-extrabold text-[#9A4E22] leading-none">
-                              {profile.stats.cost}P
-                            </span>
+                            <VoxelCardTileVisual
+                              cardId={unit.id}
+                              snapshotUrl={snapshotUrl}
+                              portraitUrl={prioritizedPortraitUrls[unit.id]}
+                              highlighted={isSelected}
+                              costOverride={profile.stats.cost}
+                              factionAccent={effectiveFaction}
+                            />
                           </button>
                         );
                       })}
             </div>
+
+            {totalCatalogPages > 1 && (
+              <div className="pt-2.5 mt-2 border-t border-[#D8B48C] flex items-center justify-between gap-2 shrink-0">
+                <IconBackdropButton
+                  disabled={safeCatalogPage === 0}
+                  onClick={() => {
+                    playClickSfx(settings);
+                    setCatalogPage((p) => Math.max(0, p - 1));
+                  }}
+                  className="px-3 py-1 min-h-[30px]"
+                  contentClassName="text-[11px] font-bold"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  Prev Page
+                </IconBackdropButton>
+                <span className="font-mono tabular-nums text-[11px] font-bold text-[#6B4736]">
+                  Page {safeCatalogPage + 1} / {totalCatalogPages}
+                </span>
+                <IconBackdropButton
+                  disabled={safeCatalogPage >= totalCatalogPages - 1}
+                  onClick={() => {
+                    playClickSfx(settings);
+                    setCatalogPage((p) => Math.min(totalCatalogPages - 1, p + 1));
+                  }}
+                  className="px-3 py-1 min-h-[30px]"
+                  contentClassName="text-[11px] font-bold"
+                >
+                  Next Page
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </IconBackdropButton>
+              </div>
+            )}
           </HudNotebookPanel>
 
-          {/* CENTER STAGE: Floating 3D Showcase Model + Rectangular Control Bar Underneath */}
+          {/* CENTER STAGE: Floating 3D Showcase Model + Icon-Backed Controls Underneath */}
           <section
             aria-label="3D Unit Preview"
             data-anim-state={animState}
             data-faction={effectiveFaction}
-            className="flex flex-col items-center justify-between gap-2.5 min-h-[340px] lg:h-full lg:min-h-0 py-1"
+            className="flex flex-col items-center justify-between gap-3 sm:gap-4 min-h-[340px] lg:h-full lg:min-h-0 py-1.5"
           >
             {/* Top indicator strip */}
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FFF8E6]/92 border-2 border-[#8A4E24]/80 text-[11px] font-semibold text-[#5C3A26] shadow-xs">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#FFFDF5] [text-shadow:0_1.5px_3px_rgba(24,10,4,0.95)]">
               <span>Drag to orbit · Scroll to zoom</span>
-              <span aria-hidden="true" className="text-[#BA7C4A]">·</span>
-              <span className="font-mono tabular-nums font-bold text-[#9A4E22]">
+              <span aria-hidden="true" className="text-[#FFE48A]">·</span>
+              <span className="font-mono tabular-nums font-bold text-[#FFE48A]">
                 {selectedIndex + 1} / {activeListLength}
               </span>
             </div>
@@ -725,11 +780,10 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
               />
             </div>
 
-            {/* Bottom-Center Rectangular Plinth Controls Box */}
-            <div className="w-full max-w-[440px] rounded-2xl storybook-overlay-panel p-2.5 flex flex-col gap-2 shrink-0">
-              <div className="flex items-center justify-between gap-1.5">
-                <button
-                  type="button"
+            {/* Bottom-Center Icon-Backed Showcase Controls (No Plain HUD Box) */}
+            <div className="w-full max-w-[520px] flex flex-col gap-2.5 shrink-0">
+              <div className="flex items-center justify-center gap-2.5">
+                <IconBackdropButton
                   onClick={() => stepUnit(-1)}
                   aria-label={
                     isEquipmentTab
@@ -738,43 +792,41 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                         ? 'Previous hand pose'
                         : 'Previous unit'
                   }
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-xl crayon-btn-secondary text-xs font-bold cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-1.5 min-h-[36px]"
+                  contentClassName="text-xs font-bold"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   Prev
-                </button>
+                </IconBackdropButton>
 
-                <button
-                  type="button"
+                <IconBackdropButton
                   aria-pressed={autoRotate}
+                  tone={autoRotate ? 'gold' : 'muted'}
+                  active={autoRotate}
                   onClick={() => {
                     playClickSfx(settings);
                     setAutoRotate((prev) => !prev);
                   }}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    autoRotate
-                      ? 'crayon-btn-primary'
-                      : 'crayon-btn-secondary text-[#6B4736]'
-                  }`}
+                  className="px-3.5 py-1.5 min-h-[36px]"
+                  contentClassName="text-xs font-bold"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   Rotate
-                </button>
+                </IconBackdropButton>
 
-                <button
-                  type="button"
+                <IconBackdropButton
                   onClick={() => {
                     playClickSfx(settings);
                     setResetViewSignal((n) => n + 1);
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-xl crayon-btn-secondary text-xs font-bold cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-1.5 min-h-[36px]"
+                  contentClassName="text-xs font-bold"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Reset
-                </button>
+                </IconBackdropButton>
 
-                <button
-                  type="button"
+                <IconBackdropButton
                   onClick={() => stepUnit(1)}
                   aria-label={
                     isEquipmentTab
@@ -783,55 +835,52 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                         ? 'Next hand pose'
                         : 'Next unit'
                   }
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-xl crayon-btn-secondary text-xs font-bold cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-1.5 min-h-[36px]"
+                  contentClassName="text-xs font-bold"
                 >
                   Next
                   <ChevronRight className="w-3.5 h-3.5" />
-                </button>
+                </IconBackdropButton>
               </div>
 
               {isEquipmentTab ? null : isHandTab ? (
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   {HAND_POSE_ITEMS.map((poseItem) => {
                     const active = handPose === poseItem.id;
                     return (
-                      <button
+                      <IconBackdropButton
                         key={poseItem.id}
-                        type="button"
                         data-hand-pose-btn={poseItem.id}
                         aria-pressed={active}
+                        tone={active ? 'gold' : 'muted'}
+                        active={active}
                         onClick={() => {
                           playClickSfx(settings);
                           setHandPose(poseItem.id);
                         }}
-                        className={`px-2.5 py-1 min-h-[32px] rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                          active
-                            ? 'bg-[#F6BA49] text-[#321A0D] border border-[#8A4E24]'
-                            : 'bg-[#F5E6C8] text-[#6B4736] hover:text-[#382115]'
-                        }`}
+                        className="px-3 py-1.5 min-h-[34px]"
+                        contentClassName="text-xs font-bold"
                       >
                         {poseItem.label}
-                      </button>
+                      </IconBackdropButton>
                     );
                   })}
-                  <button
-                    type="button"
+                  <IconBackdropButton
                     aria-pressed={showSampleCard}
+                    tone={showSampleCard ? 'gold' : 'muted'}
+                    active={showSampleCard}
                     onClick={() => {
                       playClickSfx(settings);
                       setShowSampleCard((prev) => !prev);
                     }}
-                    className={`px-2.5 py-1 min-h-[32px] rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                      showSampleCard
-                        ? 'bg-[#F6BA49] text-[#321A0D] border border-[#8A4E24]'
-                        : 'bg-[#F5E6C8] text-[#6B4736] hover:text-[#382115]'
-                    }`}
+                    className="px-3 py-1.5 min-h-[34px]"
+                    contentClassName="text-xs font-bold"
                   >
                     Sample Card
-                  </button>
+                  </IconBackdropButton>
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   {(
                     [
                       { id: 'idle', label: 'Idle', Icon: User, combatOnly: false },
@@ -843,44 +892,36 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                     const disabled = isIdleLocked ? id !== 'idle' : combatOnly && !supportsCombatAnim;
                     const active = animState === id && !disabled;
                     return (
-                      <button
+                      <IconBackdropButton
                         key={id}
-                        type="button"
                         data-anim-btn={id}
                         aria-pressed={active}
                         disabled={disabled}
+                        tone={active ? 'gold' : 'muted'}
+                        active={active}
                         onClick={() => handleSelectAnim(id)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
-                          disabled
-                            ? 'bg-[#F5E6C8]/60 text-[#A0846C] cursor-not-allowed opacity-60'
-                            : active
-                              ? 'bg-[#F6BA49] text-[#321A0D] border border-[#8A4E24] cursor-pointer'
-                              : 'bg-[#F5E6C8] text-[#6B4736] hover:text-[#382115] cursor-pointer'
-                        }`}
+                        className="px-3 py-1.5 min-h-[34px]"
+                        contentClassName="text-xs font-bold"
                       >
                         <Icon className="w-3.5 h-3.5" />
                         {label}
-                      </button>
+                      </IconBackdropButton>
                     );
                   })}
 
                   {isSelectedMaker && (
-                    <button
-                      type="button"
+                    <IconBackdropButton
                       data-anim-btn="building-toggle"
                       aria-pressed={effectiveBuildingAnimate}
                       disabled={settings.reducedMotion}
+                      tone={effectiveBuildingAnimate ? 'emerald' : 'muted'}
+                      active={effectiveBuildingAnimate && !settings.reducedMotion}
                       onClick={() => {
                         playClickSfx(settings);
                         setBuildingAnimate((prev) => !prev);
                       }}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
-                        settings.reducedMotion
-                          ? 'bg-[#F5E6C8]/60 text-[#A0846C] cursor-not-allowed opacity-60'
-                          : effectiveBuildingAnimate
-                            ? 'bg-[#4EA87E] text-white border border-[#1E6B4B] cursor-pointer'
-                            : 'bg-[#FFFDF5] text-[#6B4736] border border-[#C69163] cursor-pointer'
-                      }`}
+                      className="px-3 py-1.5 min-h-[34px]"
+                      contentClassName="text-xs font-bold"
                     >
                       {effectiveBuildingAnimate ? (
                         <Pause className="w-3.5 h-3.5" />
@@ -888,17 +929,17 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                         <Play className="w-3.5 h-3.5" />
                       )}
                       {effectiveBuildingAnimate ? 'Building: On' : 'Building: Off'}
-                    </button>
+                    </IconBackdropButton>
                   )}
                 </div>
               )}
             </div>
           </section>
 
-          {/* RIGHT PANEL: Description Panel inside HUD Notebook 2 */}
+          {/* RIGHT PANEL: Non-Scrolling Description Panel inside HUD Notebook 2 */}
           <HudNotebookPanel
             variant="hud2"
-            className="min-h-[280px] lg:h-full"
+            className="h-full min-h-0"
           >
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b-2 border-[#C8945F]/70 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -933,70 +974,70 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
               )}
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto pt-3 pr-1 space-y-3 text-[#382115]">
-              {/* Title & Classification */}
-              <div>
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-[#7A5138]">
-                  {effectiveFaction === 'systema' && !isMythicsTab && !isHandTab && !isEquipmentTab && (
-                    <>
-                      <span className="font-bold text-[#B22238]">Systema</span>
-                      <span aria-hidden="true">·</span>
-                    </>
-                  )}
-                  <span>
+            <div className="flex-1 min-h-0 overflow-hidden pt-2.5 flex flex-col justify-between gap-2.5 text-[#382115]">
+              <div className="space-y-2.5 min-h-0">
+                {/* Title & Classification */}
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-[#7A5138]">
+                    {effectiveFaction === 'systema' && !isMythicsTab && !isHandTab && !isEquipmentTab && (
+                      <>
+                        <span className="font-bold text-[#B22238]">Systema</span>
+                        <span aria-hidden="true">·</span>
+                      </>
+                    )}
+                    <span>
+                      {isHandTab
+                        ? 'Commander Rig'
+                        : isEquipmentTab
+                          ? selectedEquipment.category === 'tool'
+                            ? `Tool Card · ${selectedEquipment.rarity}`
+                            : `Food Card · ${selectedEquipment.rarity}`
+                          : isMythicsTab
+                            ? `Mythic Hero · ${selectedMythicProfile.roleTag}`
+                            : `${classInfo.name} · ${selectedProfile.roleTag}`}
+                    </span>
+                    {!isHandTab && !isEquipmentTab && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">
+                          {(isMythicsTab
+                            ? MYTHIC_DISPLAY_HEIGHT
+                            : selectedUnit.targetHeight
+                          ).toFixed(2)}
+                          u
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <h2
+                    data-testid="selected-unit-name"
+                    className="mt-0.5 font-display text-lg sm:text-xl font-extrabold text-[#2A180F] leading-tight"
+                  >
                     {isHandTab
-                      ? 'Commander Rig'
+                      ? 'Sanctuary Commander Arm'
                       : isEquipmentTab
-                        ? selectedEquipment.category === 'tool'
-                          ? `Tool Card · ${selectedEquipment.rarity}`
-                          : `Food Card · ${selectedEquipment.rarity}`
+                        ? selectedEquipment.name
                         : isMythicsTab
-                          ? `Mythic Hero · ${selectedMythicProfile.roleTag}`
-                          : `${classInfo.name} · ${selectedProfile.roleTag}`}
-                  </span>
-                  {!isHandTab && !isEquipmentTab && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums">
-                        {(isMythicsTab
-                          ? MYTHIC_DISPLAY_HEIGHT
-                          : selectedUnit.targetHeight
-                        ).toFixed(2)}
-                        u
-                      </span>
-                    </>
-                  )}
+                          ? selectedMythic.name
+                          : selectedProfile.isNoncombatant && selectedProfile.building
+                            ? `${selectedUnit.name} & ${selectedProfile.building.name}`
+                            : selectedUnit.name}
+                  </h2>
+                  <p className="text-[11.5px] font-medium text-[#6B4736] mt-0.5 leading-snug">
+                    {isHandTab
+                      ? 'Articulated Micro-Voxel Right Hand, Pintados Ink & Wrist Bracer'
+                      : isEquipmentTab
+                        ? selectedEquipment.subtitle
+                        : isMythicsTab
+                          ? selectedMythic.title
+                          : selectedUnit.subtitle}
+                  </p>
                 </div>
 
-                <h2
-                  data-testid="selected-unit-name"
-                  className="mt-1 font-display text-xl sm:text-2xl font-extrabold text-[#2A180F] leading-tight"
-                >
-                  {isHandTab
-                    ? 'Sanctuary Commander Arm'
-                    : isEquipmentTab
-                      ? selectedEquipment.name
-                      : isMythicsTab
-                        ? selectedMythic.name
-                        : selectedProfile.isNoncombatant && selectedProfile.building
-                          ? `${selectedUnit.name} & ${selectedProfile.building.name}`
-                          : selectedUnit.name}
-                </h2>
-                <p className="text-xs font-medium text-[#6B4736] mt-0.5">
-                  {isHandTab
-                    ? 'Articulated Micro-Voxel Right Hand, Pintados Ink & Wrist Bracer'
-                    : isEquipmentTab
-                      ? selectedEquipment.subtitle
-                      : isMythicsTab
-                        ? selectedMythic.title
-                        : selectedUnit.subtitle}
-                </p>
-              </div>
-
-              {/* Equipment Details */}
-              {isEquipmentTab ? (
-                <div className="space-y-2.5">
-                  <div className="rounded-xl bg-[#FFFDF5]/92 border-2 border-[#D4A77A] p-3 space-y-1.5">
+                {/* Equipment Details */}
+                {isEquipmentTab ? (
+                  <div className="pt-2.5 border-t border-[#E0C09B] space-y-2">
                     <div className="text-xs font-extrabold text-[#8A4414]">
                       {selectedEquipment.effectLine}
                     </div>
@@ -1007,86 +1048,73 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                       {selectedEquipment.summary}
                     </p>
                   </div>
-                </div>
-              ) : isHandTab ? (
-                <div className="rounded-xl bg-[#FFFDF5]/92 border-2 border-[#D4A77A] p-3 space-y-1.5">
-                  <div className="text-xs font-extrabold text-[#8A4414]">
-                    {HAND_POSE_ITEMS.find((p) => p.id === handPose)?.label} Stance
+                ) : isHandTab ? (
+                  <div className="pt-2.5 border-t border-[#E0C09B] space-y-2">
+                    <div className="text-xs font-extrabold text-[#8A4414]">
+                      {HAND_POSE_ITEMS.find((p) => p.id === handPose)?.label} Stance
+                    </div>
+                    <p className="text-xs text-[#5C3A26] leading-relaxed">
+                      {HAND_POSE_ITEMS.find((p) => p.id === handPose)?.summary}
+                    </p>
+                    <p className="text-[11px] text-[#7A5138] leading-relaxed">
+                      17 articulated voxel pivots engineered to hover, pinch, and place cards cleanly onto the West Island drop zones.
+                    </p>
                   </div>
-                  <p className="text-xs text-[#5C3A26] leading-relaxed">
-                    {HAND_POSE_ITEMS.find((p) => p.id === handPose)?.summary}
-                  </p>
-                  <p className="text-[11px] text-[#7A5138] leading-relaxed">
-                    17 articulated voxel pivots engineered to hover, pinch, and place cards cleanly onto the West Island drop zones.
-                  </p>
-                </div>
-              ) : isMythicsTab ? (
-                <>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="rounded-xl bg-[#FFFDF5]/92 border border-[#D4A77A] px-2.5 py-2 flex items-center gap-2">
-                      <img src={UI_ICONS.hp} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
-                      <div>
-                        <div className="text-[10px] font-bold text-[#7A5138]">HP</div>
-                        <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
-                          {selectedMythicProfile.stats.hp}
+                ) : isMythicsTab ? (
+                  <>
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div className="px-1 py-1 flex items-center gap-2">
+                        <img src={UI_ICONS.hp} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
+                        <div>
+                          <div className="text-[9.5px] font-bold text-[#7A5138]">HP</div>
+                          <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
+                            {selectedMythicProfile.stats.hp}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="px-1 py-1 flex items-center gap-2">
+                        <img src={UI_ICONS.hit} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
+                        <div>
+                          <div className="text-[9.5px] font-bold text-[#7A5138]">ATK</div>
+                          <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
+                            {selectedMythicProfile.stats.attack}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="px-1 py-1 flex items-center gap-2">
+                        <img src={UI_ICONS.shield} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
+                        <div>
+                          <div className="text-[9.5px] font-bold text-[#7A5138]">DEF</div>
+                          <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
+                            {selectedMythicProfile.stats.defense}
+                          </div>
                         </div>
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#FFFDF5]/92 border border-[#D4A77A] px-2.5 py-2 flex items-center gap-2">
-                      <img src={UI_ICONS.hit} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
-                      <div>
-                        <div className="text-[10px] font-bold text-[#7A5138]">ATK</div>
-                        <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
-                          {selectedMythicProfile.stats.attack}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-[#FFFDF5]/92 border border-[#D4A77A] px-2.5 py-2 flex items-center gap-2">
-                      <img src={UI_ICONS.shield} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
-                      <div>
-                        <div className="text-[10px] font-bold text-[#7A5138]">DEF</div>
-                        <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
-                          {selectedMythicProfile.stats.defense}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
 
-                  <div className="space-y-2">
-                    {selectedMythicProfile.abilities.map((ab, idx) => (
-                      <div
-                        key={ab.name}
-                        className="rounded-xl bg-[#FFFDF5]/92 border border-[#D4A77A] p-2.5 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-extrabold text-[#8A4414]">
-                            {ab.kind === 'Mythic' ? `Mythic · ${ab.name}` : `${ab.kind} · ${ab.name}`}
-                          </span>
-                          {ab.cooldownSec !== null && (
-                            <span className="font-mono tabular-nums text-[10px] font-bold text-[#6B4736]">
-                              {ab.cooldownSec}s CD
+                    <div className="pt-2 border-t border-[#E0C09B] space-y-2">
+                      {selectedMythicProfile.abilities.map((ab, idx) => (
+                        <div
+                          key={ab.name}
+                          className={idx > 0 ? 'pt-2 border-t border-[#E0C09B]/70 space-y-0.5' : 'space-y-0.5'}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11.5px] font-extrabold text-[#8A4414]">
+                              {ab.kind === 'Mythic' ? `Mythic · ${ab.name}` : `${ab.kind} · ${ab.name}`}
                             </span>
-                          )}
+                            {ab.cooldownSec !== null && (
+                              <span className="font-mono tabular-nums text-[10px] font-bold text-[#6B4736] whitespace-nowrap">
+                                {ab.cooldownSec}s CD
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11.5px] text-[#5C3A26] leading-snug">{ab.summary}</p>
                         </div>
-                        <img
-                          src={idx === 2 ? UI_ICONS.skillTier5 : idx === 1 ? UI_ICONS.skillTier2 : UI_ICONS.skillNormal}
-                          alt=""
-                          aria-hidden="true"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-2 object-cover rounded-full opacity-70"
-                        />
-                        <p className="text-[11.5px] text-[#5C3A26] leading-snug">{ab.summary}</p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <p className="text-xs text-[#6B4736] leading-relaxed border-t border-[#D4A77A]/70 pt-2">
-                    {selectedMythicProfile.lore}
-                  </p>
-                </>
-              ) : selectedProfile.isNoncombatant && selectedProfile.building ? (
-                <>
-                  <div className="rounded-xl bg-[#FFFDF5]/92 border-2 border-[#D4A77A] p-3 space-y-1.5">
+                      ))}
+                    </div>
+                  </>
+                ) : selectedProfile.isNoncombatant && selectedProfile.building ? (
+                  <div className="pt-2.5 border-t border-[#E0C09B] space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-[#8A4414]">
                         {selectedProfile.building.passiveName}
@@ -1095,103 +1123,84 @@ export const ShopView: React.FC<ShopViewProps> = ({ settings, onBack }) => {
                         {selectedProfile.building.targeting}
                       </span>
                     </div>
-                    <img
-                      src={UI_ICONS.skillTier1}
-                      alt=""
-                      aria-hidden="true"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-2 object-cover rounded-full opacity-75"
-                    />
-                    <p className="text-xs text-[#5C3A26] leading-snug">
+                    <p className="text-xs text-[#5C3A26] leading-relaxed">
                       {selectedProfile.building.passiveSummary}
                     </p>
-                    <p className="text-[11px] font-semibold text-[#1D6F4B] leading-snug">
+                    <p className="text-[11.5px] font-semibold text-[#1D6F4B] leading-snug">
                       {selectedProfile.building.productionSummary}
                     </p>
                   </div>
-
-                  <p className="text-xs text-[#6B4736] leading-relaxed border-t border-[#D4A77A]/70 pt-2">
-                    {selectedProfile.lore}
-                  </p>
-                </>
-              ) : (
-                <>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="rounded-xl bg-[#FFFDF5]/92 border border-[#D4A77A] px-2.5 py-2 flex items-center gap-2">
-                      <img src={UI_ICONS.hp} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
-                      <div>
-                        <div className="text-[10px] font-bold text-[#7A5138]">HP</div>
-                        <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
-                          {selectedProfile.stats.hp}
+                ) : (
+                  <>
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div className="px-1 py-1 flex items-center gap-2">
+                        <img src={UI_ICONS.hp} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
+                        <div>
+                          <div className="text-[9.5px] font-bold text-[#7A5138]">HP</div>
+                          <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
+                            {selectedProfile.stats.hp}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="px-1 py-1 flex items-center gap-2">
+                        <img src={UI_ICONS.hit} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
+                        <div>
+                          <div className="text-[9.5px] font-bold text-[#7A5138]">ATK</div>
+                          <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
+                            {selectedProfile.stats.attack}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="px-1 py-1 flex items-center gap-2">
+                        <img src={UI_ICONS.shield} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
+                        <div>
+                          <div className="text-[9.5px] font-bold text-[#7A5138]">DEF</div>
+                          <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
+                            {selectedProfile.stats.defense}
+                          </div>
                         </div>
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#FFFDF5]/92 border border-[#D4A77A] px-2.5 py-2 flex items-center gap-2">
-                      <img src={UI_ICONS.hit} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
-                      <div>
-                        <div className="text-[10px] font-bold text-[#7A5138]">ATK</div>
-                        <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
-                          {selectedProfile.stats.attack}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-[#FFFDF5]/92 border border-[#D4A77A] px-2.5 py-2 flex items-center gap-2">
-                      <img src={UI_ICONS.shield} alt="" aria-hidden="true" className="w-4 h-4 object-contain" />
-                      <div>
-                        <div className="text-[10px] font-bold text-[#7A5138]">DEF</div>
-                        <div className="font-mono tabular-nums text-xs font-black text-[#2A180F]">
-                          {selectedProfile.stats.defense}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
 
-                  {activePattern && (
-                    <div className="rounded-xl bg-[#FFFDF5]/92 border border-[#D4A77A] p-2.5 space-y-1">
-                      <div className="text-xs font-extrabold text-[#8A4414]">
-                        {activePattern.weapon} · {activePattern.patternName}
+                    {activePattern && (
+                      <div className="pt-2 border-t border-[#E0C09B] flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold text-[#8A4414] truncate">
+                          Weapon: {activePattern.weapon}
+                        </span>
+                        <span className="font-mono tabular-nums text-[10.5px] text-[#7A5138] whitespace-nowrap shrink-0">
+                          {selectedProfile.stats.range} · {selectedProfile.stats.speed.toFixed(1)} spd
+                        </span>
                       </div>
-                      <p className="text-[11.5px] text-[#5C3A26] leading-snug">
-                        {activePattern.description}
-                      </p>
-                      <div className="text-[10.5px] font-mono tabular-nums text-[#7A5138] pt-0.5">
-                        Range {selectedProfile.stats.range} · Speed {selectedProfile.stats.speed.toFixed(1)}
-                      </div>
-                    </div>
-                  )}
+                    )}
 
-                  <div className="space-y-2">
-                    {selectedProfile.abilities.map((ab, idx) => (
-                      <div
-                        key={ab.name}
-                        className="rounded-xl bg-[#FFFDF5]/92 border border-[#D4A77A] p-2.5 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-extrabold text-[#8A4414]">
-                            {ab.kind} · {ab.name}
-                          </span>
-                          {ab.cooldownSec !== null && (
-                            <span className="font-mono tabular-nums text-[10px] font-bold text-[#6B4736]">
-                              {ab.cooldownSec}s CD
+                    <div className="pt-2 border-t border-[#E0C09B] space-y-2">
+                      {selectedProfile.abilities.map((ab, idx) => (
+                        <div
+                          key={ab.name}
+                          className={idx > 0 ? 'pt-2 border-t border-[#E0C09B]/70 space-y-0.5' : 'space-y-0.5'}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11.5px] font-extrabold text-[#8A4414]">
+                              {ab.kind} · {ab.name}
                             </span>
-                          )}
+                            {ab.cooldownSec !== null && (
+                              <span className="font-mono tabular-nums text-[10px] font-bold text-[#6B4736] whitespace-nowrap">
+                                {ab.cooldownSec}s CD
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11.5px] text-[#5C3A26] leading-snug">{ab.summary}</p>
                         </div>
-                        <img
-                          src={idx === 2 ? UI_ICONS.skillTier3 : idx === 1 ? UI_ICONS.skillTier1 : UI_ICONS.skillNormal}
-                          alt=""
-                          aria-hidden="true"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-2 object-cover rounded-full opacity-70"
-                        />
-                        <p className="text-[11.5px] text-[#5C3A26] leading-snug">{ab.summary}</p>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
 
-                  <p className="text-xs text-[#6B4736] leading-relaxed border-t border-[#D4A77A]/70 pt-2">
-                    {selectedProfile.lore}
-                  </p>
-                </>
+              {!isEquipmentTab && !isHandTab && (
+                <p className="text-[11.5px] text-[#6B4736] leading-snug border-t border-[#E0C09B] pt-2 shrink-0">
+                  {isMythicsTab ? selectedMythicProfile.lore : selectedProfile.lore}
+                </p>
               )}
             </div>
           </HudNotebookPanel>

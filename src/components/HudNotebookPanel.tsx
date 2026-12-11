@@ -37,21 +37,21 @@ export const HudNotebookPanel: React.FC<HudNotebookPanelProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl bg-[#FFF6DC] border-2 border-[#8A4E24]/70 shadow-[0_8px_0_rgba(122,68,30,0.22),0_18px_36px_rgba(32,16,8,0.28)] ${className}`}
+      className={`relative overflow-hidden drop-shadow-[0_12px_24px_rgba(32,16,8,0.34)] ${className}`}
     >
       <img
         src={imgSrc}
         alt=""
         aria-hidden="true"
         referrerPolicy="no-referrer"
-        className="pointer-events-none select-none absolute max-w-none opacity-95"
+        className="pointer-events-none select-none absolute max-w-none opacity-100"
         style={cropStyle}
       />
       <div
         className={`relative z-10 flex flex-col h-full min-h-0 ${
           isHud2
-            ? 'pl-8 sm:pl-10 pr-8 sm:pr-11 py-3.5 sm:py-4'
-            : 'pl-8 sm:pl-10 pr-4 sm:pr-5 py-3.5 sm:py-4'
+            ? 'pl-7 sm:pl-9 pr-6 sm:pr-9 py-4 sm:py-5'
+            : 'pl-7 sm:pl-9 pr-5 sm:pr-6 py-4 sm:py-5'
         } ${contentClassName}`}
       >
         {children}
